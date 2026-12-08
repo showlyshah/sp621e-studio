@@ -1,0 +1,204 @@
+package com.powerwizardlabz.sp621estudio
+
+import android.media.MediaPlayer
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private data class RecipeStep(val effectId: Int, val seconds: Int)
+
+@Composable
+fun MusicAndRecipeStudio(controller: SpBleController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("sp621e_recipe_studio", android.content.Context.MODE_PRIVATE) }
+    val steps = remember {
+        mutableStateListOf<RecipeStep>().apply {
+            val saved = prefs.getString("steps", "").orEmpty()
+            saved.split("|").filter { it.contains(":") }.forEach { token ->
+                val parts = token.split(":")
+                val id = parts.getOrNull(0)?.toIntOrNull()
+                val seconds = parts.getOrNull(1)?.toIntOrNull()
+                if (id != null && seconds != null) add(RecipeStep(id.coerceIn(1, 142), seconds.coerceIn(1, 120)))
+            }
+        }
+    }
+    var selectedEffect by remember { mutableIntStateOf(1) }
+    var stepSeconds by remember { mutableFloatStateOf(5f) }
+    var sensitivity by remember { mutableFloatStateOf(8f) }
+    var musicLength by remember { mutableFloatStateOf(60f) }
+    var audioInput by remember { mutableIntStateOf(0) }
+    var playerUri by remember { mutableStateOf<Uri?>(null) }
+    var playerStatus by remember { mutableStateOf("Choose a local audio file to test Player input.") }
+    var playing by remember { mutableStateOf(false) }
+    var runStatus by remember { mutableStateOf("No recipe running") }
+    var recipeJob by remember { mutableStateOf<Job?>(null) }
+    val mediaPlayer = remember { MediaPlayer() }
+    DisposableEffect(Unit) {
+        onDispose {
+            recipeJob?.cancel()
+            try { mediaPlayer.stop() } catch (_: Exception) {}
+            mediaPlayer.release()
+        }
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            playerUri = uri
+            playerStatus = "Audio selected • tap Play, then select Player input on the controller"
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+        }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF171B27)), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("MUSIC REACTIVE STUDIO", color = Color(0xFFFFC857), fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text("18 controller music effects", style = MaterialTheme.typography.titleLarge)
+            Text("Select a music pattern, then choose the sound input. These are controller-side effects, not simulated animations.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(BanlanXProtocol.musicEffects) { item ->
+                    val selected = selectedEffect == item.first
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            selectedEffect = item.first
+                            controller.send(BanlanXProtocol.lightMode(2))
+                            controller.send(BanlanXProtocol.musicEffect(item.first))
+                            controller.send(BanlanXProtocol.musicSensitivity(sensitivity.toInt()))
+                            controller.send(BanlanXProtocol.length(musicLength.toInt()))
+                        },
+                        label = { Text(item.second, fontSize = 11.sp) }
+                    )
+                }
+            }
+            Text("AUDIO INPUT", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    audioInput = 0
+                    controller.send(BanlanXProtocol.lightMode(2))
+                    controller.send(BanlanXProtocol.audioInput(0))
+                    controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+                }, modifier = Modifier.weight(1f)) { Text("Mic input") }
+                OutlinedButton(onClick = {
+                    audioInput = 1
+                    controller.send(BanlanXProtocol.lightMode(2))
+                    controller.send(BanlanXProtocol.audioInput(1))
+                    controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+                }, modifier = Modifier.weight(1f)) { Text("Player input") }
+            }
+            Text(if (audioInput == 0) "Selected input: Mic mode (controller firmware value 0)" else "Selected input: Player mode (firmware value 1)", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            ValueSlider("Music sensitivity", sensitivity, 1f, 16f) { sensitivity = it }
+            Button(onClick = { controller.send(BanlanXProtocol.musicSensitivity(sensitivity.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Apply sensitivity") }
+            ValueSlider("Music effect length", musicLength, 1f, 150f) { musicLength = it }
+            Button(onClick = { controller.send(BanlanXProtocol.length(musicLength.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Apply music length") }
+
+            HorizontalDivider(color = Color(0xFF394255))
+            Text("LOCAL MUSIC PLAYER", style = MaterialTheme.typography.titleMedium)
+            Text("This plays audio on the phone and selects the controller's Player input. Actual phone-to-controller audio streaming is firmware/protocol-dependent and is not assumed to work until tested.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+            OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Choose audio file") }
+            Text(playerStatus, color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = playerUri != null, onClick = {
+                    try {
+                        mediaPlayer.reset()
+                        mediaPlayer.setDataSource(context, playerUri!!)
+                        mediaPlayer.setOnPreparedListener {
+                            it.start()
+                            playing = true
+                            playerStatus = "Playing locally • controller Player input selected"
+                            controller.send(BanlanXProtocol.lightMode(2))
+                            controller.send(BanlanXProtocol.audioInput(1))
+                            controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+                        }
+                        mediaPlayer.setOnCompletionListener { playing = false; playerStatus = "Playback complete" }
+                        mediaPlayer.setOnErrorListener { _, what, extra ->
+                            playing = false
+                            playerStatus = "Player error: $what / $extra"
+                            true
+                        }
+                        playerStatus = "Preparing audio…"
+                        mediaPlayer.prepareAsync()
+                    } catch (e: Exception) { playerStatus = "Could not play file: ${e.message}" }
+                }, modifier = Modifier.weight(1f)) { Text("Play") }
+                OutlinedButton(enabled = playing, onClick = {
+                    try { mediaPlayer.pause() } catch (_: Exception) {}
+                    playing = false
+                    playerStatus = "Paused"
+                }, modifier = Modifier.weight(1f)) { Text("Pause") }
+                OutlinedButton(onClick = {
+                    try { mediaPlayer.stop() } catch (_: Exception) {}
+                    playing = false
+                    playerStatus = "Stopped"
+                }, modifier = Modifier.weight(1f)) { Text("Stop") }
+            }
+
+            HorizontalDivider(color = Color(0xFF394255))
+            Text("EFFECT RECIPE STUDIO", style = MaterialTheme.typography.titleLarge)
+            Text("Build a timed sequence from effects already stored in the controller. Recipes are saved on this phone and replayed as ordinary SP621E commands.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedButton(onClick = { selectedEffect = (selectedEffect - 1).coerceAtLeast(1) }) { Text("−") }
+                Text("Effect #$selectedEffect", modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { selectedEffect = (selectedEffect + 1).coerceAtMost(142) }) { Text("+") }
+            }
+            ValueSlider("Step duration (seconds)", stepSeconds, 1f, 120f) { stepSeconds = it }
+            Button(onClick = { steps.add(RecipeStep(selectedEffect, stepSeconds.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Add step to recipe") }
+            if (steps.isEmpty()) {
+                Text("Your recipe is empty. Add one or more effect steps above.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+            } else {
+                steps.forEachIndexed { index, step ->
+                    Row(
+                        Modifier.fillMaxWidth().background(Color(0xFF222A39), RoundedCornerShape(12.dp)).padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text("${index + 1}. Effect ${step.effectId} • ${step.seconds}s", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        TextButton(onClick = { steps.removeAt(index) }) { Text("Remove") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        prefs.edit().putString("steps", steps.joinToString("|") { "${it.effectId}:${it.seconds}" }).apply()
+                        runStatus = "Recipe saved on this phone"
+                    }, modifier = Modifier.weight(1f)) { Text("Save recipe") }
+                    Button(onClick = {
+                        recipeJob?.cancel()
+                        recipeJob = scope.launch {
+                            runStatus = "Playing recipe…"
+                            for (step in steps.toList()) {
+                                controller.send(BanlanXProtocol.lightMode(0))
+                                controller.send(BanlanXProtocol.effect(step.effectId))
+                                delay(250)
+                                delay(step.seconds * 1000L)
+                            }
+                            runStatus = "Recipe finished"
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("Play recipe") }
+                }
+                OutlinedButton(onClick = {
+                    recipeJob?.cancel()
+                    runStatus = "Recipe stopped"
+                }, modifier = Modifier.fillMaxWidth()) { Text("Stop recipe") }
+            }
+            Text(runStatus, color = Color(0xFFFFC857), fontSize = 12.sp)
+            Text("Firmware note: the SP621E's standard device-information service is queried separately for firmware/hardware revision. A missing 0x180A service means this firmware does not expose those fields through standard BLE; it does not mean firmware cannot be identified by other safe methods.", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+        }
+    }
+}
