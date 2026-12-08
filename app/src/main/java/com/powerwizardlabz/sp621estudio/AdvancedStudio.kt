@@ -112,7 +112,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                     audioInput = 1
                     controller.send(BanlanXProtocol.lightMode(2))
                     controller.send(BanlanXProtocol.audioInput(1))
-                    controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+                    controller.send(BanlanXProtocol.musicEffect(selectedMusicEffect))
                 }, modifier = Modifier.weight(1f)) { Text("Player") }
             }
             OutlinedButton(onClick = {
