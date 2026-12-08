@@ -37,6 +37,7 @@ private fun StudioScreen() {
     var status by remember { mutableStateOf("Not connected") }
     var diagnostics by remember { mutableStateOf("Tap Refresh diagnostics to inspect BLE permissions and scanner state.") }
     var nearbyDevices by remember { mutableStateOf<List<NearbyBleDevice>>(emptyList()) }
+    var diagnosticReport by remember { mutableStateOf("Connect to your SP621E to generate the full report.") }
     var red by remember { mutableFloatStateOf(255f) }
     var green by remember { mutableFloatStateOf(80f) }
     var blue by remember { mutableFloatStateOf(20f) }
@@ -47,7 +48,7 @@ private fun StudioScreen() {
     var power by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val controller = remember {
-        SpBleController(context, { status = it }, { nearbyDevices = it })
+        SpBleController(context, { status = it }, { nearbyDevices = it }, { diagnosticReport = it })
     }
     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(
         Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
@@ -88,7 +89,7 @@ private fun StudioScreen() {
                                         }) controller.startScan() else permissionLauncher.launch(permissions)
                                     },
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Scan nearby") }
+                                ) { Text("Find my SP621E") }
                                 OutlinedButton(
                                     onClick = {
                                         controller.stopScan()
@@ -139,14 +140,19 @@ private fun StudioScreen() {
                             OutlinedButton(onClick = { controller.disconnect() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Disconnect")
                             }
-                            Text("This screen lists all nearby BLE devices, with likely SP621E/BanlanX controllers shown first. Select the controller manually.", color = Muted, fontSize = 12.sp)
+                            Text("Only the SP621E matching your controller identity is displayed. Other nearby BLE devices are filtered out.", color = Muted, fontSize = 12.sp)
                             OutlinedButton(onClick = { diagnostics = controller.diagnosticsSnapshot() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Refresh BLE diagnostics")
                             }
+                            OutlinedButton(onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SP621E diagnostics", diagnosticReport))
+                                status = "Diagnostic report copied to clipboard"
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Copy full diagnostic report") }
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101521)), shape = RoundedCornerShape(14.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("BLE DIAGNOSTICS", color = Accent, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                                    Text(diagnostics, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                                    Text("SP621E GATT & CAPABILITY REPORT", color = Accent, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                                    Text(diagnostics + "\n\n" + diagnosticReport, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
                                 }
                             }
                         }
@@ -207,7 +213,7 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item { Text("SP621E Studio 0.1.6 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.1.7 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
