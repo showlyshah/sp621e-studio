@@ -44,7 +44,6 @@ private fun StudioScreen() {
     var brightness by remember { mutableFloatStateOf(220f) }
     var speed by remember { mutableFloatStateOf(5f) }
     var length by remember { mutableFloatStateOf(60f) }
-    var effectId by remember { mutableStateOf("190") }
     var power by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val controller = remember {
@@ -159,43 +158,18 @@ private fun StudioScreen() {
                     }
                 }
                 item {
+                    WheelStudio(controller, red, green, blue, brightness,
+                        { r, g, b -> red = r; green = g; blue = b },
+                        speed, { speed = it }, length, { length = it })
+                }
+                item {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("LIGHT CONTROL", style = MaterialTheme.typography.titleLarge)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Power", modifier = Modifier.weight(1f))
-                                Switch(checked = power, onCheckedChange = {
-                                    power = it
-                                    controller.send(BanlanXProtocol.power(it))
-                                })
-                            }
-                            Box(Modifier.fillMaxWidth().height(74.dp).background(Color(red / 255f, green / 255f, blue / 255f), RoundedCornerShape(16.dp)))
-                            ColorSlider("Red", red, { red = it }, Color.Red)
-                            ColorSlider("Green", green, { green = it }, Color(0xFF36D879))
-                            ColorSlider("Blue", blue, { blue = it }, Color(0xFF4A8DFF))
-                            Button(onClick = { controller.send(BanlanXProtocol.rgb(red.toInt(), green.toInt(), blue.toInt(), brightness.toInt())) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Apply colour")
-                            }
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("BRIGHTNESS", style = MaterialTheme.typography.titleMedium)
                             ValueSlider("Brightness", brightness, 0f, 255f, { brightness = it })
                             Button(onClick = { controller.send(BanlanXProtocol.brightness(brightness.toInt())) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Set brightness")
                             }
-                        }
-                    }
-                }
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("BUILT-IN EFFECTS", style = MaterialTheme.typography.titleLarge)
-                            Text("Enter an SP621E effect ID (dynamic effects: 01–8E; solid colour: BE).", color = Muted, fontSize = 12.sp)
-                            OutlinedTextField(value = effectId, onValueChange = { effectId = it.filter(Char::isDigit).take(3) }, label = { Text("Effect ID (decimal)") }, modifier = Modifier.fillMaxWidth())
-                            Button(onClick = { effectId.toIntOrNull()?.let { controller.send(BanlanXProtocol.effect(it)) } }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Apply effect")
-                            }
-                            ValueSlider("Effect speed · 1–10", speed, 1f, 10f, { speed = it })
-                            Button(onClick = { controller.send(BanlanXProtocol.speed(speed.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Set speed") }
-                            ValueSlider("Effect length · 1–150", length, 1f, 150f, { length = it })
-                            Button(onClick = { controller.send(BanlanXProtocol.length(length.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Set effect length") }
                         }
                     }
                 }
