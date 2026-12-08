@@ -2,7 +2,7 @@ name: Android Debug APK
 
 on:
   push:
-    branches: [ "main", "diagnostic-bluetooth-firmware-probe" ]
+    branches: [ "main", "diagnostic-bluetooth-firmware-probe", "firmware-research/offline-audit" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -25,6 +25,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Test offline firmware analyzer
+        run: python3 -m unittest discover -s tools/firmware-research -p 'test_*.py' -v
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK

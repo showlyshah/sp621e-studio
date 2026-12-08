@@ -431,7 +431,7 @@ class SpBleController(
             if (infoReadQueue.isEmpty()) diagnosticReport += "\\nNo characteristics advertise READ; raw firmware is not exposed through standard GATT reads."
             onDiagnosticReport(diagnosticReport)
             onUpdate("SP621E connected • monitoring notifications and reading all GATT-readable characteristics")
-            if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else send(BanlanXProtocol.queryState())
+            if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else onUpdate("Passive diagnostics complete • no controller command sent")
         }
         @SuppressLint("MissingPermission")
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
@@ -561,8 +561,7 @@ class SpBleController(
     @SuppressLint("MissingPermission")
     private fun readNextDeviceInfo(connection: BluetoothGatt) {
         if (infoReadIndex >= infoReadQueue.size) {
-            onUpdate("Device information read • querying SP621E live status")
-            send(BanlanXProtocol.queryState())
+            onUpdate("Passive diagnostics complete • no controller command sent")
             return
         }
         val characteristic = infoReadQueue[infoReadIndex++]
