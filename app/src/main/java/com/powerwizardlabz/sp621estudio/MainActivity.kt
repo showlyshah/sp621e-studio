@@ -45,9 +45,21 @@ private fun StudioScreen() {
     var speed by remember { mutableFloatStateOf(5f) }
     var length by remember { mutableFloatStateOf(60f) }
     var power by remember { mutableStateOf(true) }
+    var controllerEffectId by remember { mutableIntStateOf(0x3F) }
+    var controllerMode by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val controller = remember {
-        SpBleController(context, { status = it }, { nearbyDevices = it }, { diagnosticReport = it })
+        SpBleController(context, { status = it }, { nearbyDevices = it }, { diagnosticReport = it }, { live ->
+            power = live.power
+            controllerEffectId = live.effectId
+            controllerMode = live.mode
+            brightness = live.brightness.toFloat()
+            speed = live.speed.toFloat()
+            length = live.length.toFloat()
+            red = live.red.toFloat()
+            green = live.green.toFloat()
+            blue = live.blue.toFloat()
+        })
     }
     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(
         Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
@@ -167,7 +179,7 @@ private fun StudioScreen() {
                 item {
                     WheelStudio(controller, red, green, blue, brightness,
                         { r, g, b -> red = r; green = g; blue = b },
-                        speed, { speed = it }, length, { length = it })
+                        speed, { speed = it }, length, { length = it }, controllerEffectId, controllerMode)
                 }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
@@ -181,7 +193,7 @@ private fun StudioScreen() {
                     }
                 }
                 item { MusicAndRecipeStudio(controller) }
-                item { Text("SP621E Studio 0.2.1 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.2.2 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
