@@ -189,6 +189,7 @@ class SpBleController(
                 .setReportDelay(0L)
                 .build()
             // Empty filter list means scan all nearby BLE peripherals. Filtering is performed only for the SP621E badge, not discovery.
+            scanner.startScan(emptyList(), settings, scanCallback)
         } catch (e: SecurityException) {
             scanning = false
             onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
