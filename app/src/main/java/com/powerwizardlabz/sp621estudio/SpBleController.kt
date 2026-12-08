@@ -40,12 +40,15 @@ class SpBleController(
     private val writeUuid = UUID.fromString(BanlanXProtocol.WRITE_UUID)
     private var scanning = false
     private var advertisementCount = 0
+    private var lastAdvertisementAtMs = 0L
+    private var lastScanError = "none"
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             try {
                 advertisementCount++
+                lastAdvertisementAtMs = android.os.SystemClock.elapsedRealtime()
                 val device = result.device
                 val record = result.scanRecord
                 val address = device.address
@@ -116,6 +119,7 @@ class SpBleController(
 
         override fun onScanFailed(errorCode: Int) {
             scanning = false
+            lastScanError = "Android scan error $errorCode"
             onUpdate(when (errorCode) {
                 SCAN_FAILED_ALREADY_STARTED -> "Android says a BLE scan is already running. Stop and retry."
                 SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "Android could not register SP621E Studio as a BLE scanner."
@@ -156,19 +160,17 @@ class SpBleController(
 
         discovered.clear()
         advertisementCount = 0
+        lastAdvertisementAtMs = 0L
+        lastScanError = "none"
         publishDevices()
         scanning = true
         onUpdate("Starting active low-latency BLE scan (all devices, no filters)…")
 
         try {
-            // UniLED/Bleak uses continuous active BLE discovery. Match that behaviour
-            // with Android low-latency, all-advertisement callbacks and no filters.
-            // Do not force a PHY or legacy mode: let the controller/stack negotiate.
+            // Keep scanning unfiltered and request foreground low-latency mode.
+            // Avoid optional callback/match tuning while collecting diagnostics.
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
-                .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
                 .setReportDelay(0L)
                 .build()
             scanner.startScan(null, settings, scanCallback)
@@ -194,6 +196,30 @@ class SpBleController(
             }
         }
         scanning = false
+    }
+
+
+    @SuppressLint("MissingPermission")
+    fun diagnosticsSnapshot(): String {
+        val scanPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        val connectPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val locationPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val enabled = try { adapter?.isEnabled?.toString() ?: "no adapter" } catch (e: Exception) { "unavailable (${e.javaClass.simpleName})" }
+        val scannerAvailable = try { adapter?.bluetoothLeScanner != null } catch (e: Exception) { false }
+        val age = if (lastAdvertisementAtMs == 0L) "never" else "${(android.os.SystemClock.elapsedRealtime() - lastAdvertisementAtMs) / 1000}s ago"
+        return listOf(
+            "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
+            "Bluetooth enabled: $enabled",
+            "BLE scanner available: $scannerAvailable",
+            "BLUETOOTH_SCAN: $scanPermission",
+            "BLUETOOTH_CONNECT: $connectPermission",
+            "ACCESS_FINE_LOCATION: $locationPermission",
+            "Scan active: $scanning",
+            "Advertisements received: $advertisementCount",
+            "Unique devices: ${discovered.size}",
+            "Last advertisement: $age",
+            "Last scan error: $lastScanError"
+        ).joinToString(" | ")
     }
 
     private fun publishDevices() {
