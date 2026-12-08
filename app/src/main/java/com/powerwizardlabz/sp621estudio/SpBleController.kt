@@ -66,6 +66,9 @@ class SpBleController(
     private val deviceInfoUuid = UUID.fromString("0000180A-0000-1000-8000-00805F9B34FB")
     private val infoReadQueue = mutableListOf<BluetoothGattCharacteristic>()
     private var infoReadIndex = 0
+    private val notificationDescriptorQueue = mutableListOf<BluetoothGattDescriptor>()
+    private var notificationDescriptorIndex = 0
+    private var notificationCount = 0
     private var statusPayload = ByteArray(0)
     private var statusExpectedLength = 0
     private var statusLastPacket = 0
@@ -348,53 +351,95 @@ class SpBleController(
                 appendLine("GATT property map lists readable, writable and notification capabilities.")
                 appendLine("Effect names are not normally advertised by BLE GATT. Controller query responses will be appended if received.")
             }
-            if (writeCharacteristic != null) {
-                val characteristic = writeCharacteristic!!
-                val canNotify = characteristic.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
-                val cccd = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-                if (canNotify && cccd != null) {
-                    g.setCharacteristicNotification(characteristic, true)
-                    val value = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
-                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-                    val queued = if (Build.VERSION.SDK_INT >= 33) {
-                        g.writeDescriptor(cccd, value) == BluetoothGatt.GATT_SUCCESS
-                    } else {
-                        @Suppress("DEPRECATION")
-                        cccd.value = value
-                        @Suppress("DEPRECATION")
-                        g.writeDescriptor(cccd)
+            if (writeCharacteristic == null) {
+                onUpdate("Connected, but command characteristic FFE1 was not found.")
+                return
+            }
+
+            // Subscribe to all notify/indicate endpoints, including FFE1 and the
+            // otherwise-unused FF03. Only standard CCCD subscription writes occur.
+            // The suspected OTA/write-only FF02 endpoint is never written.
+            notificationDescriptorQueue.clear()
+            notificationDescriptorIndex = 0
+            notificationCount = 0
+            val cccdUuid = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+            g.services.forEach { service ->
+                service.characteristics.forEach { characteristic ->
+                    val notify = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
+                    val indicate = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0
+                    if (notify || indicate) {
+                        val descriptor = characteristic.getDescriptor(cccdUuid)
+                        if (descriptor != null) {
+                            val enabled = try { g.setCharacteristicNotification(characteristic, true) } catch (_: Exception) { false }
+                            diagnosticReport += "\\nNotification endpoint ${service.uuid}/${characteristic.uuid}: local-enable=$enabled"
+                            notificationDescriptorQueue += descriptor
+                        } else diagnosticReport += "\\nNotification endpoint ${characteristic.uuid}: CCCD missing"
                     }
-                    if (!queued) startDeviceInfoReads(g)
-                } else startDeviceInfoReads(g)
-            } else onUpdate("Connected, but command characteristic FFE1 was not found.")
+                }
+            }
+            onDiagnosticReport(diagnosticReport)
+            if (notificationDescriptorQueue.isEmpty()) startDeviceInfoReads(g)
+            else writeNextNotificationDescriptor(g)
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun writeNextNotificationDescriptor(g: BluetoothGatt) {
+            if (notificationDescriptorIndex >= notificationDescriptorQueue.size) {
+                diagnosticReport += "\\nNotification subscriptions configured: $notificationDescriptorIndex"
+                onDiagnosticReport(diagnosticReport)
+                startDeviceInfoReads(g)
+                return
+            }
+            val descriptor = notificationDescriptorQueue[notificationDescriptorIndex++]
+            val characteristic = descriptor.characteristic
+            val value = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            val accepted = try {
+                if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
+                else {
+                    @Suppress("DEPRECATION")
+                    descriptor.value = value
+                    @Suppress("DEPRECATION")
+                    g.writeDescriptor(descriptor)
+                }
+            } catch (_: Exception) { false }
+            if (!accepted) {
+                diagnosticReport += "\\nCCCD subscription could not be queued for ${characteristic.uuid}"
+                onDiagnosticReport(diagnosticReport)
+                writeNextNotificationDescriptor(g)
+            }
         }
 
         @SuppressLint("MissingPermission")
         private fun startDeviceInfoReads(g: BluetoothGatt) {
-            val infoService = g.getService(deviceInfoUuid)
             infoReadQueue.clear()
             infoReadIndex = 0
-            infoService?.characteristics?.filterTo(infoReadQueue) {
-                it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
+            // Sweep every characteristic that explicitly advertises READ.
+            // Never attempt a read on write-only characteristics.
+            g.services.forEach { service ->
+                service.characteristics.forEach { characteristic ->
+                    if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 &&
+                        infoReadQueue.none { it.uuid == characteristic.uuid && it.service.uuid == service.uuid }) {
+                        infoReadQueue += characteristic
+                    }
+                }
             }
-            // Some BanlanX firmware exposes FFE1 as both writable and readable; only read it when GATT explicitly advertises READ.
-            writeCharacteristic?.takeIf { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }?.let { vendor ->
-                if (infoReadQueue.none { queued -> queued.uuid == vendor.uuid }) infoReadQueue.add(vendor)
-            }
-            diagnosticReport += "\n\nSTANDARD DEVICE INFORMATION (0x180A) + SAFE READABLE VENDOR CHARACTERISTICS"
-            if (infoReadQueue.isEmpty()) diagnosticReport += "\nNo readable Device Information characteristics exposed."
+            diagnosticReport += "\\n\\nSAFE GATT READBACK SWEEP"
+            diagnosticReport += "\\nReadable characteristics queued: ${infoReadQueue.size}"
+            diagnosticReport += "\\nNotification/indication endpoints found: ${notificationDescriptorQueue.size}"
+            diagnosticReport += "\\nWrite-only FF02 was not touched. No OTA or firmware-write commands were sent."
+            if (infoReadQueue.isEmpty()) diagnosticReport += "\\nNo characteristics advertise READ; raw firmware is not exposed through standard GATT reads."
             onDiagnosticReport(diagnosticReport)
-            onUpdate("SP621E connected • reading device identity and firmware information")
+            onUpdate("SP621E connected • monitoring notifications and reading all GATT-readable characteristics")
             if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else send(BanlanXProtocol.queryState())
         }
-
         @SuppressLint("MissingPermission")
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            diagnosticReport += "\nStatus notifications subscription: " + if (status == BluetoothGatt.GATT_SUCCESS) "enabled" else "failed (GATT " + status + ")"
+            diagnosticReport += "\\nCCCD ${descriptor.characteristic.uuid}: " +
+                if (status == BluetoothGatt.GATT_SUCCESS) "subscription enabled" else "subscription failed (GATT $status)"
             onDiagnosticReport(diagnosticReport)
-            startDeviceInfoReads(g)
+            writeNextNotificationDescriptor(g)
         }
-
         @SuppressLint("MissingPermission")
         @Suppress("DEPRECATION")
         override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
@@ -437,12 +482,18 @@ class SpBleController(
 
         private fun handleControllerNotification(characteristic: BluetoothGattCharacteristic, value: ByteArray?) {
             if (value != null) {
-                diagnosticReport += "\nNOTIFICATION " + characteristic.uuid + ": " + value.toHex()
+                notificationCount++
+                val hex = value.toHex()
+                val ascii = value.map { b ->
+                    val c = b.toInt() and 0xFF
+                    if (c in 32..126) c.toChar() else '.'
+                }.joinToString("")
+                diagnosticReport += "\\nNOTIFY #$notificationCount [${characteristic.uuid}] len=${value.size} HEX=$hex ASCII=$ascii"
+                // Keep the BanlanX status decoder; retain other vendor packets raw.
                 consumeBanlanXStatus(value)
                 onDiagnosticReport(diagnosticReport)
             }
         }
-
         override fun onCharacteristicWrite(
             g: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
