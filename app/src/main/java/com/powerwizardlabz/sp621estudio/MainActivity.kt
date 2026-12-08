@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen() {
     var status by remember { mutableStateOf("Not connected") }
+    var nearbyDevices by remember { mutableStateOf<List<NearbyBleDevice>>(emptyList()) }
     var red by remember { mutableFloatStateOf(255f) }
     var green by remember { mutableFloatStateOf(80f) }
     var blue by remember { mutableFloatStateOf(20f) }
@@ -43,7 +45,9 @@ private fun StudioScreen() {
     var effectId by remember { mutableStateOf("190") }
     var power by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val controller = remember { SpBleController(context) { status = it } }
+    val controller = remember {
+        SpBleController(context, { status = it }, { nearbyDevices = it })
+    }
     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(
         Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT
     ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -51,7 +55,7 @@ private fun StudioScreen() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         if (result.values.all { it }) controller.startScan()
-        else status = "Bluetooth permission was not granted"
+        else status = "Bluetooth permission was not granted. Allow Nearby devices to scan."
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -71,22 +75,63 @@ private fun StudioScreen() {
                 }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("CONTROLLER", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                            Text(status, style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = {
+                                        if (permissions.all {
+                                            androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        }) controller.startScan() else permissionLauncher.launch(permissions)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Scan nearby") }
+                                OutlinedButton(
+                                    onClick = {
+                                        controller.stopScan()
+                                        status = "Scan stopped • ${nearbyDevices.size} device(s) found"
+                                    }
+                                ) { Text("Stop") }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("CONTROLLER", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                                    Text(status, style = MaterialTheme.typography.titleMedium)
+                                Text("AVAILABLE DEVICES", color = Muted, fontSize = 11.sp, letterSpacing = 1.3.sp, modifier = Modifier.weight(1f))
+                                Text("${nearbyDevices.size} found", color = Accent, fontSize = 12.sp)
+                            }
+                            if (nearbyDevices.isEmpty()) {
+                                Text(
+                                    "No devices found yet. Turn on the SP621E controller, keep it nearby, close BanlanX, then tap Scan nearby.",
+                                    color = Muted, fontSize = 13.sp
+                                )
+                            } else {
+                                nearbyDevices.forEach { item ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .background(Color(0xFF202737), RoundedCornerShape(14.dp))
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(item.name, style = MaterialTheme.typography.titleSmall)
+                                                if (item.isLikelyController) {
+                                                    Surface(color = Color(0xFF294B43), shape = RoundedCornerShape(6.dp)) {
+                                                        Text("SP621E", color = Color(0xFF75E0BE), fontSize = 9.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                                                    }
+                                                }
+                                            }
+                                            Text(item.address, color = Muted, fontSize = 10.sp)
+                                            Text("${item.rssi} dBm  •  ${signalLabel(item.rssi)}", color = Muted, fontSize = 11.sp)
+                                        }
+                                        Button(onClick = { controller.connect(item.device) }) { Text("Connect") }
+                                    }
                                 }
-                                Button(onClick = {
-                                    if (permissions.all { androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-                                        controller.startScan()
-                                    } else permissionLauncher.launch(permissions)
-                                }) { Text("Scan & connect") }
                             }
                             OutlinedButton(onClick = { controller.disconnect() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Disconnect")
                             }
-                            Text("Tip: close BanlanX before connecting; the controller accepts one BLE connection at a time.", color = Muted, fontSize = 12.sp)
+                            Text("This screen lists all nearby BLE devices, with likely SP621E/BanlanX controllers shown first. Select the controller manually.", color = Muted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -145,12 +190,17 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item {
-                    Text("SP621E Studio 0.1.0 • Independent project by Power Wizard Labz", color = Muted, fontSize = 11.sp)
-                }
+                item { Text("SP621E Studio 0.1.1 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
+}
+
+private fun signalLabel(rssi: Int): String = when {
+    rssi >= -60 -> "Strong signal"
+    rssi >= -75 -> "Good signal"
+    rssi >= -90 -> "Weak signal"
+    else -> "Very weak signal"
 }
 
 @Composable
