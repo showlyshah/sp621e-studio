@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
@@ -30,7 +31,8 @@ data class NearbyBleDevice(
 class SpBleController(
     private val context: Context,
     private val onUpdate: (String) -> Unit,
-    private val onDevicesChanged: (List<NearbyBleDevice>) -> Unit
+    private val onDevicesChanged: (List<NearbyBleDevice>) -> Unit,
+    private val onDiagnosticReport: (String) -> Unit = {}
 ) {
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
@@ -42,6 +44,7 @@ class SpBleController(
     private var advertisementCount = 0
     private var lastAdvertisementAtMs = 0L
     private var lastScanError = "none"
+    private var diagnosticReport = "Connect to the SP621E to generate its GATT capability report."
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
@@ -69,8 +72,11 @@ class SpBleController(
                         manufacturerParts += "%04X:%s".format(companyId, bytes.toHex())
                         // UniLED's BanlanX v2 table uses these company IDs and
                         // SP621E data prefixes 0D or 16.
-                        if (companyId in BANLANX_COMPANY_IDS &&
-                            bytes.isNotEmpty() && (bytes[0].toInt() and 0xFF) in SP621E_PREFIXES
+                        if (companyId == SP621E_COMPANY_ID &&
+                            bytes.size >= 8 &&
+                            bytes[0] == 0x0D.toByte() &&
+                            bytes[1] == 0x10.toByte() &&
+                            bytes.toHex().endsWith(SP621E_DEVICE_SUFFIX)
                         ) {
                             matchesSp621e = true
                         }
@@ -78,8 +84,8 @@ class SpBleController(
                 }
 
                 val services = record?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
-                val name = advertisedName ?: bondedName
-                    ?: if (matchesSp621e) "SP621E controller" else "Unnamed BLE device"
+                val name = advertisedName ?: bondedName ?: "DsignLaser"
+                if (!matchesSp621e && !name.equals("DsignLaser", true) && !address.equals(SP621E_ADDRESS, true)) return
                 val entry = NearbyBleDevice(
                     device = device,
                     name = name,
@@ -164,7 +170,7 @@ class SpBleController(
         lastScanError = "none"
         publishDevices()
         scanning = true
-        onUpdate("Starting active low-latency BLE scan (all devices, no filters)…")
+        onUpdate("Searching for SP621E only…")
 
         try {
             // Keep scanning unfiltered and request foreground low-latency mode.
@@ -173,7 +179,10 @@ class SpBleController(
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .setReportDelay(0L)
                 .build()
-            scanner.startScan(null, settings, scanCallback)
+            val filter = ScanFilter.Builder()
+                .setManufacturerData(SP621E_COMPANY_ID, byteArrayOf(0x0D, 0x10))
+                .build()
+            scanner.startScan(listOf(filter), settings, scanCallback)
         } catch (e: SecurityException) {
             scanning = false
             onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
@@ -257,6 +266,17 @@ class SpBleController(
         }
     }
 
+    private fun propertyNames(p: Int): String = buildList {
+        if (p and BluetoothGattCharacteristic.PROPERTY_READ != 0) add("Read")
+        if (p and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) add("Write")
+        if (p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) add("Write without response")
+        if (p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) add("Notify")
+        if (p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) add("Indicate")
+        if (p and BluetoothGattCharacteristic.PROPERTY_SIGNED_WRITE != 0) add("Signed write")
+        if (p and BluetoothGattCharacteristic.PROPERTY_BROADCAST != 0) add("Broadcast")
+        if (p and BluetoothGattCharacteristic.PROPERTY_EXTENDED_PROPS != 0) add("Extended properties")
+    }.ifEmpty { listOf("No exposed properties") }.joinToString(", ")
+
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -280,13 +300,39 @@ class SpBleController(
             }
             val service = g.getService(serviceUuid)
             writeCharacteristic = service?.getCharacteristic(writeUuid)
-            if (writeCharacteristic != null) {
-                onUpdate("SP621E service found • connected")
-                send(BanlanXProtocol.queryState())
-            } else {
-                val found = g.services?.joinToString { it.uuid.toString() }.orEmpty()
-                onUpdate("Connected, but FFE0/FFE1 was not found. Services: ${found.ifBlank { "none" }}")
+            diagnosticReport = buildString {
+                appendLine("SP621E CAPABILITY & EFFECT DIAGNOSTIC")
+                appendLine("Device: DsignLaser SP621E")
+                appendLine("Address: ${g.device.address}")
+                appendLine("GATT services found: ${g.services.size}")
+                g.services.forEach { s ->
+                    appendLine()
+                    appendLine("SERVICE: ${s.uuid}")
+                    appendLine("Type: ${if (s.type == BluetoothGattService.SERVICE_TYPE_PRIMARY) "Primary" else "Secondary"}")
+                    appendLine("Characteristics: ${s.characteristics.size}")
+                    s.characteristics.forEach { ch ->
+                        appendLine("  CHARACTERISTIC: ${ch.uuid}")
+                        appendLine("  Properties: ${propertyNames(ch.properties)}")
+                        appendLine("  Permissions: 0x${ch.permissions.toString(16)}")
+                        ch.descriptors.forEach { d -> appendLine("    DESCRIPTOR: ${d.uuid} (permissions 0x${d.permissions.toString(16)})") }
+                    }
+                }
+                appendLine()
+                appendLine("GATT property map lists readable, writable and notification capabilities.")
+                appendLine("Effect names are not normally advertised by BLE GATT. Controller query responses will be appended if received.")
             }
+            onDiagnosticReport(diagnosticReport)
+            if (writeCharacteristic != null) {
+                onUpdate("SP621E connected • capability report generated")
+                send(BanlanXProtocol.queryState())
+            } else onUpdate("Connected, but command characteristic FFE1 was not found.")
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            @Suppress("DEPRECATION")
+            val bytes = characteristic.value
+            diagnosticReport += "\nNOTIFICATION ${characteristic.uuid}: ${bytes?.toHex() ?: "(empty)"}"
+            onDiagnosticReport(diagnosticReport)
         }
 
         override fun onCharacteristicWrite(
@@ -349,7 +395,8 @@ class SpBleController(
     private fun ByteArray.toHex(): String = joinToString("") { "%02X".format(it.toInt() and 0xFF) }
 
     private companion object {
-        val BANLANX_COMPANY_IDS = setOf(20563, 5053)
-        val SP621E_PREFIXES = setOf(0x0D, 0x16)
+        const val SP621E_COMPANY_ID = 0x5053
+        const val SP621E_DEVICE_SUFFIX = "714BDF"
+        const val SP621E_ADDRESS = "63:11:AA:71:4B:DF"
     }
 }
