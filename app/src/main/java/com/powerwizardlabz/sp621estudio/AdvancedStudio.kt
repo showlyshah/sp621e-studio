@@ -32,7 +32,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
     val steps = remember {
         mutableStateListOf<RecipeStep>().apply {
             val saved = prefs.getString("steps", "").orEmpty()
-            saved.split("|").filter { it.contains(":") }.forEach { token ->
+            saved.split("|").filter { it.contains(",") }.forEach { token ->
                 val parts = token.split(",")
                 val id = parts.getOrNull(0)?.toIntOrNull()
                 val seconds = parts.getOrNull(1)?.toIntOrNull()
@@ -47,6 +47,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
         }
     }
     var selectedEffect by remember { mutableIntStateOf(1) }
+    var selectedMusicEffect by remember { mutableIntStateOf(0xC9) }
     var stepSeconds by remember { mutableFloatStateOf(5f) }
     var recipeSpeed by remember { mutableFloatStateOf(5f) }
     var recipeRed by remember { mutableFloatStateOf(255f) }
@@ -85,13 +86,13 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
             Text("Select a music pattern, then choose the sound input. SP621E firmware variants differ: the official manual lists phone-mic/player sync, while the generic BanlanX v2 profile labels input 0 as internal mic and input 2 as external mic. Test the input that matches your unit.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(BanlanXProtocol.musicEffects) { item ->
-                    val selected = selectedEffect == item.first
+                    val selected = selectedMusicEffect == item.first
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            selectedEffect = item.first
+                            selectedMusicEffect = item.first
                             controller.send(BanlanXProtocol.lightMode(2))
-                            controller.send(BanlanXProtocol.musicEffect(item.first))
+                            controller.send(BanlanXProtocol.musicEffect(selectedMusicEffect))
                             controller.send(BanlanXProtocol.musicSensitivity(sensitivity.toInt()))
                             controller.send(BanlanXProtocol.length(musicLength.toInt()))
                         },
@@ -105,7 +106,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                     audioInput = 2
                     controller.send(BanlanXProtocol.lightMode(2))
                     controller.send(BanlanXProtocol.audioInput(2))
-                    controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+                    controller.send(BanlanXProtocol.musicEffect(selectedMusicEffect))
                 }, modifier = Modifier.weight(1f)) { Text("Phone mic") }
                 OutlinedButton(onClick = {
                     audioInput = 1
