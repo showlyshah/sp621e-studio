@@ -21,6 +21,9 @@ object BanlanXProtocol {
     fun audioInput(input: Int) = byteArrayOf(0xA0.toByte(), 0x6C, 0x01, input.coerceIn(0, 2).toByte())
     fun musicSensitivity(value: Int) = byteArrayOf(0xA0.toByte(), 0x6B, 0x01, value.coerceIn(1, 16).toByte())
     fun musicEffect(id: Int) = byteArrayOf(0xA0.toByte(), 0x63, 0x01, id.toByte())
+    fun chipOrder(index: Int) = byteArrayOf(0xA0.toByte(), 0x64, 0x01, index.coerceIn(0, 5).toByte())
+    fun whiteEffect() = effect(0xBF)
+    fun whiteBrightness(value: Int) = byteArrayOf(0xA0.toByte(), 0x76, 0x02, value.coerceIn(0, 255).toByte(), 0x00)
     fun queryState() = byteArrayOf(0xA0.toByte(), 0x70, 0x00)
 
     val musicEffects = listOf(
