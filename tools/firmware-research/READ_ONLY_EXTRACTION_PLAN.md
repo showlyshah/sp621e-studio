@@ -3,14 +3,14 @@
 ## Current findings
 
 1. The public PVVX SP621E reference identifies the target family as ST17H66B / PHY6222-compatible and provides a 256-KiB reference image.
-2. A separate SP621E-specific report in the PVVX project documents an ST17H66B sample with revision \`01124485 6222M005\`. Its flash ID reported 256 KiB, but the project maintainer later concluded the physical flash total was 512 KiB. JEDEC-reported size and total addressable storage can therefore differ on this variant.
+2. A separate SP621E-specific report in the PVVX project documents an ST17H66B sample with revision `01124485 6222M005`. Its flash ID reported 256 KiB, but the project maintainer later concluded the physical flash total was 512 KiB. JEDEC-reported size and total addressable storage can therefore differ on this variant.
 3. The same discussion reports Security Boot = 1, eFuse lock status, and that the original firmware is encrypted/signed and the ROM boots only the authenticated original image. This is evidence about that documented sample, not confirmation of the user's individual controller.
-4. The user's GATT diagnostic found vendor service \`5833FF01-9B8B-5191-6142-22A4536EF123\`, with write-only FF02 and notify FF03. FF03 produced no notifications; standard Device Information service 180A was absent. No BLE firmware-read command is known.
+4. The user's GATT diagnostic found vendor service `5833FF01-9B8B-5191-6142-22A4536EF123`, with write-only FF02 and notify FF03. FF03 produced no notifications; standard Device Information service 180A was absent. No BLE firmware-read command is known.
 5. The BanlanX status query is not a firmware-read mechanism. This research branch removes the app's automatic query on connection. Manual lighting controls remain available as separate user-initiated actions.
 
 ## Why the stock reader is not accepted as read-only
 
-The commonly referenced \`rdwr_phy62x2.py\` utility's connection path does more than passive reads. Its \`Connect()\` sequence resets/enters the ROM interface, reads revision/flash information, calls \`FlashUnlock()\`, and performs peripheral-register writes. \`FlashUnlock()\` calls \`wr_flash_cmd(6)\` (write enable) and \`wr_flash_cmd(1, 0, 1)\` (write status register). A later read operation does not make the whole session read-only.
+The commonly referenced `rdwr_phy62x2.py` utility's connection path does more than passive reads. Its `Connect()` sequence resets/enters the ROM interface, reads revision/flash information, calls `FlashUnlock()`, and performs peripheral-register writes. `FlashUnlock()` calls `wr_flash_cmd(6)` (write enable) and `wr_flash_cmd(1, 0, 1)` (write status register). A later read operation does not make the whole session read-only.
 
 Any replacement reader must be audited end-to-end, not just at the final memory-copy function.
 
