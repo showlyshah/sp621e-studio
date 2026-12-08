@@ -2,7 +2,7 @@ name: Android Debug APK
 
 on:
   push:
-    branches: [ "main", "diagnostic-bluetooth-firmware-probe" ]
+    branches: [ "main", "diagnostic-bluetooth-firmware-probe", "firmware-research/offline-audit" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
