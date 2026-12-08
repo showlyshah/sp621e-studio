@@ -10,8 +10,8 @@ android {
         applicationId = "com.powerwizardlabz.sp621estudio"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 9
+        versionName = "0.1.8"
     }
     buildFeatures { compose = true }
     compileOptions {
