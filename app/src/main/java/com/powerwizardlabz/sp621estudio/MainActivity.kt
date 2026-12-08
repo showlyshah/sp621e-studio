@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen() {
     var status by remember { mutableStateOf("Not connected") }
+    var diagnostics by remember { mutableStateOf("Tap Refresh diagnostics to inspect BLE permissions and scanner state.") }
     var nearbyDevices by remember { mutableStateOf<List<NearbyBleDevice>>(emptyList()) }
     var red by remember { mutableFloatStateOf(255f) }
     var green by remember { mutableFloatStateOf(80f) }
@@ -139,6 +140,15 @@ private fun StudioScreen() {
                                 Text("Disconnect")
                             }
                             Text("This screen lists all nearby BLE devices, with likely SP621E/BanlanX controllers shown first. Select the controller manually.", color = Muted, fontSize = 12.sp)
+                            OutlinedButton(onClick = { diagnostics = controller.diagnosticsSnapshot() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Refresh BLE diagnostics")
+                            }
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101521)), shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("BLE DIAGNOSTICS", color = Accent, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                                    Text(diagnostics, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                                }
+                            }
                         }
                     }
                 }
@@ -197,7 +207,7 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item { Text("SP621E Studio 0.1.5 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.1.6 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
