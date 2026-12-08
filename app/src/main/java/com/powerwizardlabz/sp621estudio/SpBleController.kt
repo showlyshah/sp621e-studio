@@ -340,9 +340,16 @@ class SpBleController(
         }
 
         @SuppressLint("MissingPermission")
+        @Suppress("DEPRECATION")
         override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            @Suppress("DEPRECATION")
-            val value = characteristic.value
+            handleDeviceInfoRead(g, characteristic, characteristic.value, status)
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            handleDeviceInfoRead(g, characteristic, value, status)
+        }
+
+        private fun handleDeviceInfoRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && value != null) {
                 val decoded = value.toString(Charsets.UTF_8).trim().ifBlank { value.toHex() }
                 val label = when (characteristic.uuid.toString().lowercase()) {
