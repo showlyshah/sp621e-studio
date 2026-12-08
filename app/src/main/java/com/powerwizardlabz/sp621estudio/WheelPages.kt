@@ -174,13 +174,28 @@ fun WheelStudio(
     red: Float, green: Float, blue: Float, brightness: Float,
     onColorChanged: (Float, Float, Float) -> Unit,
     speed: Float, onSpeedChanged: (Float) -> Unit,
-    length: Float, onLengthChanged: (Float) -> Unit
+    length: Float, onLengthChanged: (Float) -> Unit,
+    controllerEffectId: Int,
+    controllerMode: Int
 ) {
     var page by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val colors = remember { (0 until 36).map { Color.hsv(it * 10f, 1f, 1f) } }
     val colorState = rememberLazyListState()
     val effectState = rememberLazyListState()
+    val effects = remember(controllerEffectId) {
+        val entries = sp621Effects.toMutableList()
+        if (entries.none { it.id == controllerEffectId }) {
+            val observedName = BanlanXProtocol.musicEffects.firstOrNull { it.first == controllerEffectId }?.second
+                ?: when (controllerEffectId) {
+                    0xBF -> "White effect (observed)"
+                    0xBE -> "Solid colour (observed)"
+                    else -> "Uncatalogued effect 0x" + controllerEffectId.toString(16).uppercase()
+                }
+            entries.add(EffectPreset(controllerEffectId, observedName))
+        }
+        entries.sortedBy { it.id }
+    }
     val selectedColor by remember { derivedStateOf {
         val center = (colorState.layoutInfo.viewportStartOffset + colorState.layoutInfo.viewportEndOffset) / 2
         colorState.layoutInfo.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: 0
@@ -189,37 +204,59 @@ fun WheelStudio(
         val center = (effectState.layoutInfo.viewportStartOffset + effectState.layoutInfo.viewportEndOffset) / 2
         effectState.layoutInfo.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: 0
     } }
-    var skipFirstColor by remember { mutableStateOf(true) }
-    var skipFirstEffect by remember { mutableStateOf(true) }
+    var suppressColorCommand by remember { mutableStateOf(true) }
+    var suppressEffectCommand by remember { mutableStateOf(true) }
+    val currentColor = Color(
+        red.coerceIn(0f, 255f) / 255f,
+        green.coerceIn(0f, 255f) / 255f,
+        blue.coerceIn(0f, 255f) / 255f
+    )
 
+    // Incoming controller notifications reposition the wheel without echoing commands.
+    LaunchedEffect(red, green, blue) {
+        suppressColorCommand = true
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV(red.toInt().coerceIn(0, 255), green.toInt().coerceIn(0, 255), blue.toInt().coerceIn(0, 255), hsv)
+        val index = ((hsv[0] / 10f).toInt()).coerceIn(0, 35)
+        colorState.animateScrollToItem(index)
+        delay(220)
+        suppressColorCommand = false
+    }
+    LaunchedEffect(controllerEffectId, effects) {
+        suppressEffectCommand = true
+        val index = effects.indexOfFirst { it.id == controllerEffectId }.coerceAtLeast(0)
+        effectState.animateScrollToItem(index)
+        delay(220)
+        suppressEffectCommand = false
+    }
     LaunchedEffect(selectedColor, page) {
-        if (page == 0) {
-            if (skipFirstColor) skipFirstColor = false
-            else {
-                delay(120)
-                val argb = colors[selectedColor].toArgb()
-                val r = (argb shr 16 and 0xff).toFloat()
-                val g = (argb shr 8 and 0xff).toFloat()
-                val b = (argb and 0xff).toFloat()
-                onColorChanged(r, g, b)
-                controller.send(BanlanXProtocol.effect(0xBE))
-                controller.send(BanlanXProtocol.rgb(r.toInt(), g.toInt(), b.toInt(), brightness.toInt()))
-            }
+        if (page == 0 && !suppressColorCommand) {
+            delay(140)
+            val argb = colors[selectedColor].toArgb()
+            val r = (argb shr 16 and 0xff).toFloat()
+            val g = (argb shr 8 and 0xff).toFloat()
+            val b = (argb and 0xff).toFloat()
+            onColorChanged(r, g, b)
+            controller.send(BanlanXProtocol.effect(0xBE))
+            controller.send(BanlanXProtocol.rgb(r.toInt(), g.toInt(), b.toInt(), brightness.toInt()))
         }
     }
     LaunchedEffect(selectedEffect, page) {
-        if (page == 1) {
-            if (skipFirstEffect) skipFirstEffect = false
-            else {
-                delay(120)
-                controller.send(BanlanXProtocol.effect(sp621Effects[selectedEffect].id))
-            }
+        if (page == 1 && !suppressEffectCommand) {
+            delay(140)
+            effects.getOrNull(selectedEffect)?.let { controller.send(BanlanXProtocol.effect(it.id)) }
         }
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF171B27)), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("LIGHTING WHEELS", color = Color(0xFFFFC857), fontSize = 11.sp, letterSpacing = 1.8.sp)
+            Text("Live controller state • " + when (controllerMode) {
+                0 -> "Single effect"
+                1 -> "Auto dynamic"
+                2 -> "Auto music"
+                else -> "Mode $controllerMode"
+            }, color = Color(0xFF9BA4B5), fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { page = 0 }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(
                     containerColor = if (page == 0) Color(0xFFFFC857) else Color(0xFF293143),
@@ -231,7 +268,7 @@ fun WheelStudio(
                 )) { Text("Effect wheel") }
             }
             if (page == 0) {
-                Text("Swipe the wheel to change colour", color = Color(0xFF9BA4B5), fontSize = 13.sp)
+                Text("Swipe the wheel to choose a colour", color = Color(0xFF9BA4B5), fontSize = 13.sp)
                 Box(Modifier.fillMaxWidth().height(164.dp), contentAlignment = Alignment.Center) {
                     LazyRow(state = colorState, flingBehavior = rememberSnapFlingBehavior(lazyListState = colorState),
                         contentPadding = PaddingValues(horizontal = 112.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -247,16 +284,20 @@ fun WheelStudio(
                         }
                     }
                 }
-                Text("Selected colour", color = Color(0xFF9BA4B5), fontSize = 12.sp)
-                Box(Modifier.fillMaxWidth().height(52.dp).background(colors[selectedColor], RoundedCornerShape(16.dp)))
-                Text("Scroll to preview and apply colours instantly when connected.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+                Text("Controller colour  •  R ${red.toInt()}  G ${green.toInt()}  B ${blue.toInt()}",
+                    color = Color(0xFF9BA4B5), fontSize = 12.sp)
+                Box(Modifier.fillMaxWidth().height(52.dp).background(currentColor, RoundedCornerShape(16.dp)))
+                Text("Wheel selection sends the solid-colour command and RGB values. External changes in BanlanX move this wheel too.",
+                    color = Color(0xFF9BA4B5), fontSize = 12.sp)
             } else {
-                Text("Swipe around the effect wheel • 143 built-in effects", color = Color(0xFF9BA4B5), fontSize = 13.sp)
+                val activeEffect = effects.getOrNull(selectedEffect)
+                Text("Swipe to browse the effect catalogue • unknown IDs are kept visible",
+                    color = Color(0xFF9BA4B5), fontSize = 13.sp)
                 Box(Modifier.fillMaxWidth().height(184.dp), contentAlignment = Alignment.Center) {
                     LazyRow(state = effectState, flingBehavior = rememberSnapFlingBehavior(lazyListState = effectState),
                         contentPadding = PaddingValues(horizontal = 104.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        itemsIndexed(sp621Effects) { index, effect ->
+                        itemsIndexed(effects) { index, effect ->
                             val selected = index == selectedEffect
                             Surface(onClick = { scope.launch { effectState.animateScrollToItem(index) } },
                                 modifier = Modifier.size(if (selected) 142.dp else 112.dp), shape = CircleShape,
@@ -272,9 +313,10 @@ fun WheelStudio(
                         }
                     }
                 }
-                Text(sp621Effects[selectedEffect].name, style = MaterialTheme.typography.titleLarge,
+                Text(activeEffect?.name ?: "Unknown effect", style = MaterialTheme.typography.titleLarge,
                     color = Color(0xFFFFC857), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Text("The selected pattern is sent to the controller as you scroll.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+                Text("Controller effect ID: 0x" + (activeEffect?.id ?: controllerEffectId).toString(16).uppercase().padStart(2, '0'),
+                    color = Color(0xFF9BA4B5), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 ValueSlider("Effect speed", speed, 1f, 10f, onSpeedChanged)
                 Button(onClick = { controller.send(BanlanXProtocol.speed(speed.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Set speed") }
                 ValueSlider("Effect length", length, 1f, 150f, onLengthChanged)
