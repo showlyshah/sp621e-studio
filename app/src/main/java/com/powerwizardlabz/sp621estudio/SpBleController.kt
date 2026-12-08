@@ -37,6 +37,8 @@ class SpBleController(
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private val writeQueue = mutableListOf<ByteArray>()
+    private var writeInProgress = false
     private val discovered = linkedMapOf<String, NearbyBleDevice>()
     private val serviceUuid = UUID.fromString(BanlanXProtocol.SERVICE_UUID)
     private val writeUuid = UUID.fromString(BanlanXProtocol.WRITE_UUID)
@@ -422,7 +424,10 @@ class SpBleController(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
+            writeInProgress = false
+            if (writeQueue.isNotEmpty()) writeQueue.removeAt(0)
             if (status != BluetoothGatt.GATT_SUCCESS) onUpdate("BLE write failed: $status")
+            writeNext()
         }
     }
 
@@ -490,25 +495,36 @@ class SpBleController(
 
     @SuppressLint("MissingPermission")
     fun send(bytes: ByteArray) {
-        val connection = gatt
-        val characteristic = writeCharacteristic
-        if (connection == null || characteristic == null) {
+        if (gatt == null || writeCharacteristic == null) {
             onUpdate("Connect to an SP621E controller first")
             return
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            val result = connection.writeCharacteristic(
-                characteristic,
-                bytes,
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            )
-            if (result != BluetoothGatt.GATT_SUCCESS) onUpdate("Write queue error: $result")
-        } else {
-            @Suppress("DEPRECATION")
-            characteristic.value = bytes
-            @Suppress("DEPRECATION")
-            val ok = connection.writeCharacteristic(characteristic)
-            if (!ok) onUpdate("Write could not be queued")
+        writeQueue.add(bytes.copyOf())
+        writeNext()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun writeNext() {
+        if (writeInProgress || writeQueue.isEmpty()) return
+        val connection = gatt ?: return
+        val characteristic = writeCharacteristic ?: return
+        val bytes = writeQueue.first()
+        writeInProgress = true
+        val accepted = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                connection.writeCharacteristic(characteristic, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                characteristic.value = bytes
+                @Suppress("DEPRECATION")
+                connection.writeCharacteristic(characteristic)
+            }
+        } catch (_: Exception) { false }
+        if (!accepted) {
+            writeInProgress = false
+            if (writeQueue.isNotEmpty()) writeQueue.removeAt(0)
+            onUpdate("BLE write could not be queued; continuing with next command")
+            writeNext()
         }
     }
 
@@ -522,6 +538,8 @@ class SpBleController(
         }
         gatt = null
         writeCharacteristic = null
+        writeQueue.clear()
+        writeInProgress = false
         onUpdate("Disconnected")
     }
 
