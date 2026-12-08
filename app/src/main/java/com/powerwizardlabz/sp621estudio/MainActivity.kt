@@ -139,7 +139,7 @@ private fun StudioScreen() {
                             OutlinedButton(onClick = { controller.disconnect() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Disconnect")
                             }
-                            Text("Only the SP621E matching your controller identity is displayed. Other nearby BLE devices are filtered out.", color = Muted, fontSize = 12.sp)
+                            Text("All nearby BLE devices are displayed. Likely SP621E controllers are marked using the advertised identity, device name or your saved controller address.", color = Muted, fontSize = 12.sp)
                             OutlinedButton(onClick = { diagnostics = controller.diagnosticsSnapshot() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Refresh BLE diagnostics")
                             }
