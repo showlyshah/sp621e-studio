@@ -18,6 +18,21 @@ import java.util.UUID
  * company IDs 20563 / 5053 and SP621E manufacturer-data prefixes 0x0D / 0x16.
  * We still scan without filters so unknown advertisements remain visible.
  */
+data class Sp621eLiveState(
+    val power: Boolean,
+    val mode: Int,
+    val effectId: Int,
+    val chipOrder: Int,
+    val brightness: Int,
+    val speed: Int,
+    val length: Int,
+    val red: Int,
+    val green: Int,
+    val blue: Int,
+    val audioInput: Int,
+    val sensitivity: Int
+)
+
 data class NearbyBleDevice(
     val device: BluetoothDevice,
     val name: String,
@@ -32,7 +47,8 @@ class SpBleController(
     private val context: Context,
     private val onUpdate: (String) -> Unit,
     private val onDevicesChanged: (List<NearbyBleDevice>) -> Unit,
-    private val onDiagnosticReport: (String) -> Unit = {}
+    private val onDiagnosticReport: (String) -> Unit = {},
+    private val onControllerState: (Sp621eLiveState) -> Unit = {}
 ) {
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
@@ -468,6 +484,12 @@ class SpBleController(
                 val mode = when (u(1)) { 0 -> "Single effect"; 1 -> "Auto dynamic"; 2 -> "Auto music"; else -> "Unknown(${u(1)})" }
                 val effect = u(2)
                 val input = when (u(10)) { 0 -> "Input 0"; 1 -> "Player"; 2 -> "External mic"; else -> "Unknown(${u(10)})" }
+                onControllerState(Sp621eLiveState(
+                    power = u(0) != 0, mode = u(1), effectId = effect, chipOrder = u(3),
+                    brightness = u(4), speed = u(5), length = u(6),
+                    red = u(7), green = u(8), blue = u(9),
+                    audioInput = u(10), sensitivity = u(11)
+                ))
                 diagnosticReport += "\n\nDECODED BANLANX V2 STATUS"
                 diagnosticReport += "\nPower=${u(0) != 0}, mode=$mode, effect=0x${effect.toString(16).uppercase()}"
                 diagnosticReport += "\nChip order index=${u(3)}, brightness=${u(4)}, speed=${u(5)}, length=${u(6)}"
