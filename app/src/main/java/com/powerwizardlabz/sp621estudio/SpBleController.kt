@@ -12,9 +12,20 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import java.util.UUID
 
-data class NearbyBleDevice(val device: BluetoothDevice, val name: String, val address: String, val rssi: Int) {
-    val isLikelyController: Boolean get() = name.contains("SP621", true) || name.contains("Banlan", true)
-}
+/**
+ * SP621E discovery follows UniLED's BanlanX v2 identification data:
+ * company IDs 20563 / 5053 and SP621E manufacturer-data prefixes 0x0D / 0x16.
+ * We still scan without filters so unknown advertisements remain visible.
+ */
+data class NearbyBleDevice(
+    val device: BluetoothDevice,
+    val name: String,
+    val address: String,
+    val rssi: Int,
+    val manufacturerData: String,
+    val advertisedServices: List<String>,
+    val isLikelyController: Boolean
+)
 
 class SpBleController(
     private val context: Context,
@@ -28,18 +39,74 @@ class SpBleController(
     private val serviceUuid = UUID.fromString(BanlanXProtocol.SERVICE_UUID)
     private val writeUuid = UUID.fromString(BanlanXProtocol.WRITE_UUID)
     private var scanning = false
+    private var advertisementCount = 0
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val device = result.device
-            val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
-                ?: device.name?.takeIf { it.isNotBlank() } ?: "Unnamed BLE device"
-            val entry = NearbyBleDevice(device, name, device.address, result.rssi)
-            val old = discovered[entry.address]
-            if (old == null || old.name == "Unnamed BLE device" || old.rssi != entry.rssi) {
-                discovered[entry.address] = entry
-                publishDevices()
+            try {
+                advertisementCount++
+                val device = result.device
+                val record = result.scanRecord
+                val address = device.address
+                val advertisedName = record?.deviceName?.takeIf { it.isNotBlank() }
+                val bondedName = try {
+                    device.name?.takeIf { it.isNotBlank() }
+                } catch (_: SecurityException) {
+                    null
+                }
+                val manufacturerEntries = record?.manufacturerSpecificData
+                val manufacturerParts = mutableListOf<String>()
+                var matchesSp621e = false
+
+                if (manufacturerEntries != null) {
+                    for (i in 0 until manufacturerEntries.size()) {
+                        val companyId = manufacturerEntries.keyAt(i)
+                        val bytes = manufacturerEntries.valueAt(i) ?: continue
+                        manufacturerParts += "%04X:%s".format(companyId, bytes.toHex())
+                        // UniLED's BanlanX v2 table uses these company IDs and
+                        // SP621E data prefixes 0D or 16.
+                        if (companyId in BANLANX_COMPANY_IDS &&
+                            bytes.isNotEmpty() && bytes[0].toInt() and 0xFF in SP621E_PREFIXES
+                        ) {
+                            matchesSp621e = true
+                        }
+                    }
+                }
+
+                val services = record?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
+                val name = advertisedName ?: bondedName
+                    ?: if (matchesSp621e) "SP621E controller" else "Unnamed BLE device"
+                val entry = NearbyBleDevice(
+                    device = device,
+                    name = name,
+                    address = address,
+                    rssi = result.rssi,
+                    manufacturerData = manufacturerParts.joinToString("  "),
+                    advertisedServices = services,
+                    isLikelyController = matchesSp621e ||
+                        name.contains("SP621", true) ||
+                        name.contains("Banlan", true)
+                )
+
+                val previous = discovered[address]
+                if (previous == null ||
+                    previous.name != entry.name ||
+                    previous.manufacturerData != entry.manufacturerData ||
+                    previous.advertisedServices != entry.advertisedServices ||
+                    kotlin.math.abs(previous.rssi - entry.rssi) >= 4
+                ) {
+                    discovered[address] = entry
+                    publishDevices()
+                }
+
+                if (advertisementCount == 1 || advertisementCount % 10 == 0) {
+                    onUpdate("Scanning BLE… $advertisementCount advertisements • ${discovered.size} devices")
+                }
+            } catch (e: SecurityException) {
+                onUpdate("BLE scan permission error: ${e.message ?: "Nearby devices permission required"}")
+            } catch (e: Exception) {
+                onUpdate("Could not read BLE advertisement: ${e.message ?: "unknown error"}")
             }
         }
 
@@ -50,67 +117,121 @@ class SpBleController(
         override fun onScanFailed(errorCode: Int) {
             scanning = false
             onUpdate(when (errorCode) {
-                SCAN_FAILED_ALREADY_STARTED -> "A Bluetooth scan is already running"
-                SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "Android could not register the BLE scanner"
-                SCAN_FAILED_FEATURE_UNSUPPORTED -> "BLE scanning is not supported"
-                SCAN_FAILED_INTERNAL_ERROR -> "Android Bluetooth scanner error"
-                SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES -> "Bluetooth scanner is out of resources"
-                else -> "BLE scan failed (code $errorCode)"
+                SCAN_FAILED_ALREADY_STARTED -> "Android says a BLE scan is already running. Stop and retry."
+                SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "Android could not register SP621E Studio as a BLE scanner."
+                SCAN_FAILED_FEATURE_UNSUPPORTED -> "This phone reports BLE scanning is unsupported."
+                SCAN_FAILED_INTERNAL_ERROR -> "Android Bluetooth scanner internal error."
+                SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES -> "Bluetooth scanner resources are busy. Restart Bluetooth and retry."
+                else -> "BLE scan failed (Android error $errorCode)."
             })
         }
     }
 
     @SuppressLint("MissingPermission")
     fun startScan() {
-        if (!hasPermissions()) { onUpdate("Bluetooth permissions required"); return }
-        if (adapter == null) { onUpdate("This device does not have Bluetooth"); return }
-        if (!adapter.isEnabled) { onUpdate("Turn on Bluetooth, then tap Scan"); return }
-        val scanner = adapter.bluetoothLeScanner
-        if (scanner == null) { onUpdate("BLE scanner unavailable. Check Bluetooth."); return }
+        if (!hasPermissions()) {
+            onUpdate("Nearby devices permission is missing. Allow Bluetooth Scan and Connect in App permissions.")
+            return
+        }
+        if (adapter == null) {
+            onUpdate("This phone does not expose a Bluetooth adapter.")
+            return
+        }
+        if (!adapter.isEnabled) {
+            onUpdate("Bluetooth is switched off. Turn it on, then scan again.")
+            return
+        }
+
+        stopScan()
+        val scanner = try {
+            adapter.bluetoothLeScanner
+        } catch (e: SecurityException) {
+            onUpdate("Android denied access to the BLE scanner: ${e.message}")
+            return
+        }
+        if (scanner == null) {
+            onUpdate("Android returned no BLE scanner. Toggle Bluetooth off/on and retry.")
+            return
+        }
+
         discovered.clear()
+        advertisementCount = 0
         publishDevices()
         scanning = true
-        onUpdate("Scanning for nearby Bluetooth LE devices…")
+        onUpdate("Starting unrestricted BLE scan…")
+
         try {
-            val settings = ScanSettings.Builder()
+            val builder = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+                .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
                 .setReportDelay(0L)
-                .build()
-            // Deliberately scan without name/service filters: some compatible controllers
-            // advertise without exposing SP621E or Banlan in their device name.
-            scanner.startScan(null, settings, scanCallback)
+
+            // Android 8+ can receive both legacy and extended advertisements.
+            // Keep the API 23–25 path compatible with the original settings.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setLegacy(false)
+                builder.setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+            }
+
+            // No ScanFilter: do not discard unnamed devices or controllers whose
+            // manufacturer/service data is absent from the first advertisement.
+            scanner.startScan(null, builder.build(), scanCallback)
         } catch (e: SecurityException) {
             scanning = false
-            onUpdate("Bluetooth permission denied: ${e.message ?: "permission required"}")
+            onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
         } catch (e: IllegalStateException) {
             scanning = false
-            onUpdate("Bluetooth scanner is temporarily unavailable")
+            onUpdate("Android BLE scanner is temporarily unavailable: ${e.message}")
+        } catch (e: Exception) {
+            scanning = false
+            onUpdate("Could not start BLE scan: ${e.message ?: "unknown error"}")
         }
     }
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
-        if (scanning) try { adapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) { }
+        if (scanning) {
+            try {
+                adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+            } catch (_: Exception) {
+                // The adapter may already have stopped the scan.
+            }
+        }
         scanning = false
     }
 
     private fun publishDevices() {
-        onDevicesChanged(discovered.values.sortedWith(
-            compareByDescending<NearbyBleDevice> { it.isLikelyController }.thenByDescending { it.rssi }
-        ))
+        onDevicesChanged(
+            discovered.values.sortedWith(
+                compareByDescending<NearbyBleDevice> { it.isLikelyController }
+                    .thenByDescending { it.rssi }
+            )
+        )
     }
 
     @SuppressLint("MissingPermission")
     fun connect(device: BluetoothDevice) {
-        if (!hasPermissions()) { onUpdate("Bluetooth permissions required"); return }
+        if (!hasPermissions()) {
+            onUpdate("Bluetooth permissions required")
+            return
+        }
         stopScan()
-        onUpdate("Connecting to ${device.name ?: device.address}…")
+        val label = try { device.name ?: device.address } catch (_: SecurityException) { device.address }
+        onUpdate("Connecting to $label…")
         try {
+            gatt?.disconnect()
             gatt?.close()
             writeCharacteristic = null
-            gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            } else {
+                device.connectGatt(context, false, gattCallback)
+            }
+            if (gatt == null) onUpdate("Android could not create a GATT connection.")
         } catch (e: SecurityException) {
-            onUpdate("Bluetooth connection permission denied")
+            onUpdate("Bluetooth connection permission denied: ${e.message}")
         } catch (e: Exception) {
             onUpdate("Could not start connection: ${e.message ?: "unknown error"}")
         }
@@ -120,28 +241,39 @@ class SpBleController(
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                onUpdate("Connection error: $status")
+                onUpdate("GATT connection error: status $status")
                 g.close()
             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                onUpdate("Connected • discovering controller services")
+                onUpdate("Connected • discovering SP621E services")
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 writeCharacteristic = null
-                onUpdate("Disconnected")
+                onUpdate("Disconnected from controller")
                 g.close()
             }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) { onUpdate("Service discovery failed: $status"); return }
-            writeCharacteristic = g.getService(serviceUuid)?.getCharacteristic(writeUuid)
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                onUpdate("GATT service discovery failed: $status")
+                return
+            }
+            val service = g.getService(serviceUuid)
+            writeCharacteristic = service?.getCharacteristic(writeUuid)
             if (writeCharacteristic != null) {
-                onUpdate("SP621E connected • ready")
+                onUpdate("SP621E service found • connected")
                 send(BanlanXProtocol.queryState())
-            } else onUpdate("Connected, but SP621E service FFE0 / FFE1 was not found")
+            } else {
+                val found = g.services?.joinToString { it.uuid.toString() }.orEmpty()
+                onUpdate("Connected, but FFE0/FFE1 was not found. Services: ${found.ifBlank { "none" }}")
+            }
         }
 
-        override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
             if (status != BluetoothGatt.GATT_SUCCESS) onUpdate("BLE write failed: $status")
         }
     }
@@ -150,9 +282,16 @@ class SpBleController(
     fun send(bytes: ByteArray) {
         val connection = gatt
         val characteristic = writeCharacteristic
-        if (connection == null || characteristic == null) { onUpdate("Connect to an SP621E controller first"); return }
+        if (connection == null || characteristic == null) {
+            onUpdate("Connect to an SP621E controller first")
+            return
+        }
         if (Build.VERSION.SDK_INT >= 33) {
-            val result = connection.writeCharacteristic(characteristic, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+            val result = connection.writeCharacteristic(
+                characteristic,
+                bytes,
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            )
             if (result != BluetoothGatt.GATT_SUCCESS) onUpdate("Write queue error: $result")
         } else {
             @Suppress("DEPRECATION")
@@ -166,17 +305,31 @@ class SpBleController(
     @SuppressLint("MissingPermission")
     fun disconnect() {
         stopScan()
-        gatt?.disconnect()
-        gatt?.close()
+        try {
+            gatt?.disconnect()
+            gatt?.close()
+        } catch (_: Exception) {
+        }
         gatt = null
         writeCharacteristic = null
         onUpdate("Disconnected")
     }
 
     private fun hasPermissions(): Boolean {
-        val required = if (Build.VERSION.SDK_INT >= 31)
+        val required = if (Build.VERSION.SDK_INT >= 31) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        return required.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return required.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+
+    private companion object {
+        val BANLANX_COMPANY_IDS = setOf(20563, 5053)
+        val SP621E_PREFIXES = setOf(0x0D, 0x16)
     }
 }
