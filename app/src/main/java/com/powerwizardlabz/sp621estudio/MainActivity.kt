@@ -123,6 +123,12 @@ private fun StudioScreen() {
                                             }
                                             Text(item.address, color = Muted, fontSize = 10.sp)
                                             Text("${item.rssi} dBm  •  ${signalLabel(item.rssi)}", color = Muted, fontSize = 11.sp)
+                                            if (item.manufacturerData.isNotBlank()) {
+                                                Text("MFG  ${item.manufacturerData}", color = Accent, fontSize = 9.sp)
+                                            }
+                                            if (item.advertisedServices.isNotEmpty()) {
+                                                Text("Services  ${item.advertisedServices.joinToString()}", color = Muted, fontSize = 9.sp)
+                                            }
                                         }
                                         Button(onClick = { controller.connect(item.device) }) { Text("Connect") }
                                     }
