@@ -101,7 +101,7 @@ private fun StudioScreen() {
                                     controller.send(BanlanXProtocol.power(it))
                                 })
                             }
-                            Box(Modifier.fillMaxWidth().height(74.dp).background(Color(red.toInt(), green.toInt(), blue.toInt()), RoundedCornerShape(16.dp)))
+                            Box(Modifier.fillMaxWidth().height(74.dp).background(Color(red / 255f, green / 255f, blue / 255f), RoundedCornerShape(16.dp)))
                             ColorSlider("Red", red, { red = it }, Color.Red)
                             ColorSlider("Green", green, { green = it }, Color(0xFF36D879))
                             ColorSlider("Blue", blue, { blue = it }, Color(0xFF4A8DFF))
