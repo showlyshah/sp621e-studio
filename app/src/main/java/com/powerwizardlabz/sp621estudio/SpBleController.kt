@@ -45,6 +45,9 @@ class SpBleController(
     private var lastAdvertisementAtMs = 0L
     private var lastScanError = "none"
     private var diagnosticReport = "Connect to the SP621E to generate its GATT capability report."
+    private val deviceInfoUuid = UUID.fromString("0000180A-0000-1000-8000-00805F9B34FB")
+    private val infoReadQueue = mutableListOf<BluetoothGattCharacteristic>()
+    private var infoReadIndex = 0
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
@@ -321,11 +324,42 @@ class SpBleController(
                 appendLine("GATT property map lists readable, writable and notification capabilities.")
                 appendLine("Effect names are not normally advertised by BLE GATT. Controller query responses will be appended if received.")
             }
+            val infoService = g.getService(deviceInfoUuid)
+            infoReadQueue.clear()
+            infoReadIndex = 0
+            infoService?.characteristics?.filterTo(infoReadQueue) {
+                it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
+            }
+            diagnosticReport += "\\n\\nSTANDARD DEVICE INFORMATION (0x180A)"
+            if (infoReadQueue.isEmpty()) diagnosticReport += "\\nNo readable Device Information characteristics exposed."
             onDiagnosticReport(diagnosticReport)
             if (writeCharacteristic != null) {
-                onUpdate("SP621E connected • capability report generated")
-                send(BanlanXProtocol.queryState())
+                onUpdate("SP621E connected • reading device identity and firmware information")
+                if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else send(BanlanXProtocol.queryState())
             } else onUpdate("Connected, but command characteristic FFE1 was not found.")
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            @Suppress("DEPRECATION")
+            val value = characteristic.value
+            if (status == BluetoothGatt.GATT_SUCCESS && value != null) {
+                val decoded = value.toString(Charsets.UTF_8).trim().ifBlank { value.toHex() }
+                val label = when (characteristic.uuid.toString().lowercase()) {
+                    "00002a26-0000-1000-8000-00805f9b34fb" -> "Firmware Revision"
+                    "00002a27-0000-1000-8000-00805f9b34fb" -> "Hardware Revision"
+                    "00002a24-0000-1000-8000-00805f9b34fb" -> "Model Number"
+                    "00002a29-0000-1000-8000-00805f9b34fb" -> "Manufacturer"
+                    "00002a25-0000-1000-8000-00805f9b34fb" -> "Serial Number"
+                    "00002a28-0000-1000-8000-00805f9b34fb" -> "Software Revision"
+                    else -> characteristic.uuid.toString()
+                }
+                diagnosticReport += "\\n" + label + " (" + characteristic.uuid + "): " + decoded
+            } else {
+                diagnosticReport += "\\nRead failed for " + characteristic.uuid + ": GATT status " + status
+            }
+            onDiagnosticReport(diagnosticReport)
+            readNextDeviceInfo(g)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -341,6 +375,22 @@ class SpBleController(
             status: Int
         ) {
             if (status != BluetoothGatt.GATT_SUCCESS) onUpdate("BLE write failed: $status")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readNextDeviceInfo(connection: BluetoothGatt) {
+        if (infoReadIndex >= infoReadQueue.size) {
+            onUpdate("Device information read • querying SP621E live status")
+            send(BanlanXProtocol.queryState())
+            return
+        }
+        val characteristic = infoReadQueue[infoReadIndex++]
+        val accepted = try { connection.readCharacteristic(characteristic) } catch (_: Exception) { false }
+        if (!accepted) {
+            diagnosticReport += "\\nRead could not be queued for " + characteristic.uuid
+            onDiagnosticReport(diagnosticReport)
+            readNextDeviceInfo(connection)
         }
     }
 
