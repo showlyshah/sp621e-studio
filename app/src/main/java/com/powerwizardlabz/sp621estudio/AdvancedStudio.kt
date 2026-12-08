@@ -54,7 +54,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
     var recipeBlue by remember { mutableFloatStateOf(20f) }
     var sensitivity by remember { mutableFloatStateOf(8f) }
     var musicLength by remember { mutableFloatStateOf(60f) }
-    var audioInput by remember { mutableIntStateOf(0) }
+    var audioInput by remember { mutableIntStateOf(2) }
     var playerUri by remember { mutableStateOf<Uri?>(null) }
     var playerStatus by remember { mutableStateOf("Choose a local audio file to test Player input.") }
     var playing by remember { mutableStateOf(false) }
@@ -82,7 +82,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("MUSIC REACTIVE STUDIO", color = Color(0xFFFFC857), fontSize = 11.sp, letterSpacing = 1.5.sp)
             Text("18 controller music effects", style = MaterialTheme.typography.titleLarge)
-            Text("Select a music pattern, then choose the sound input. These are controller-side effects, not simulated animations.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
+            Text("Select a music pattern, then choose the sound input. SP621E firmware variants differ: the official manual lists phone-mic/player sync, while the generic BanlanX v2 profile labels input 0 as internal mic and input 2 as external mic. Test the input that matches your unit.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(BanlanXProtocol.musicEffects) { item ->
                     val selected = selectedEffect == item.first
@@ -100,21 +100,27 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                 }
             }
             Text("AUDIO INPUT", color = Color(0xFF9BA4B5), fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = {
-                    audioInput = 0
+                    audioInput = 2
                     controller.send(BanlanXProtocol.lightMode(2))
-                    controller.send(BanlanXProtocol.audioInput(0))
+                    controller.send(BanlanXProtocol.audioInput(2))
                     controller.send(BanlanXProtocol.musicEffect(selectedEffect))
-                }, modifier = Modifier.weight(1f)) { Text("Mic input") }
+                }, modifier = Modifier.weight(1f)) { Text("Phone mic") }
                 OutlinedButton(onClick = {
                     audioInput = 1
                     controller.send(BanlanXProtocol.lightMode(2))
                     controller.send(BanlanXProtocol.audioInput(1))
                     controller.send(BanlanXProtocol.musicEffect(selectedEffect))
-                }, modifier = Modifier.weight(1f)) { Text("Player input") }
+                }, modifier = Modifier.weight(1f)) { Text("Player") }
             }
-            Text(if (audioInput == 0) "Selected input: Mic mode (controller firmware value 0)" else "Selected input: Player mode (firmware value 1)", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            OutlinedButton(onClick = {
+                audioInput = 0
+                controller.send(BanlanXProtocol.lightMode(2))
+                controller.send(BanlanXProtocol.audioInput(0))
+                controller.send(BanlanXProtocol.musicEffect(selectedEffect))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Probe internal-mic input (may not exist on SP621E)") }
+            Text(when (audioInput) { 0 -> "Selected input: internal mic (firmware value 0)"; 1 -> "Selected input: Player (firmware value 1)"; else -> "Selected input: phone/external mic path (firmware value 2)" }, color = Color(0xFF9BA4B5), fontSize = 11.sp)
             ValueSlider("Music sensitivity", sensitivity, 1f, 16f) { sensitivity = it }
             Button(onClick = { controller.send(BanlanXProtocol.musicSensitivity(sensitivity.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Apply sensitivity") }
             ValueSlider("Music effect length", musicLength, 1f, 150f) { musicLength = it }
