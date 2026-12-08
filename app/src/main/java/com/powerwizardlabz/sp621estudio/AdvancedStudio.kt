@@ -110,6 +110,21 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
             ValueSlider("Music effect length", musicLength, 1f, 150f) { musicLength = it }
             Button(onClick = { controller.send(BanlanXProtocol.length(musicLength.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Apply music length") }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { controller.send(BanlanXProtocol.lightMode(1)) }, modifier = Modifier.weight(1f)) { Text("Auto dynamic cycle") }
+                OutlinedButton(onClick = { controller.send(BanlanXProtocol.queryState()) }, modifier = Modifier.weight(1f)) { Text("Refresh controller status") }
+            }
+            Text("RGB CHIP ORDER", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("RGB", "RBG", "GRB", "GBR", "BRG", "BGR").forEachIndexed { index, name ->
+                    AssistChip(onClick = { controller.send(BanlanXProtocol.chipOrder(index)) }, label = { Text(name) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { controller.send(BanlanXProtocol.whiteEffect()) }, modifier = Modifier.weight(1f)) { Text("White effect") }
+                OutlinedButton(onClick = { controller.send(BanlanXProtocol.whiteBrightness(255)) }, modifier = Modifier.weight(1f)) { Text("White level 100%") }
+            }
+
             HorizontalDivider(color = Color(0xFF394255))
             Text("LOCAL MUSIC PLAYER", style = MaterialTheme.typography.titleMedium)
             Text("This plays audio on the phone and selects the controller's Player input. Actual phone-to-controller audio streaming is firmware/protocol-dependent and is not assumed to work until tested.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
