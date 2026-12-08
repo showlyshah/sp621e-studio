@@ -67,7 +67,7 @@ class SpBleController(
                         // UniLED's BanlanX v2 table uses these company IDs and
                         // SP621E data prefixes 0D or 16.
                         if (companyId in BANLANX_COMPANY_IDS &&
-                            bytes.isNotEmpty() && bytes[0].toInt() and 0xFF in SP621E_PREFIXES
+                            bytes.isNotEmpty() && (bytes[0].toInt() and 0xFF) in SP621E_PREFIXES
                         ) {
                             matchesSp621e = true
                         }
