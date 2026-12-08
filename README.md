@@ -29,3 +29,7 @@ The app scans for all nearby BLE devices and allows manual device selection, wit
 The diagnostic branch subscribes to all GATT notification/indication endpoints and reads every characteristic that explicitly advertises the READ property. Incoming notification payloads are captured as hexadecimal and printable ASCII in the diagnostic report. The write-only vendor FF02 endpoint is intentionally not probed; no OTA, unlock, flash-write, or erase commands are sent. This can reveal firmware metadata or vendor protocol traffic, but does not imply that raw flash is available over BLE.
 
 PR validation uses the Android debug workflow before merging this diagnostic change.
+
+## Offline firmware research
+
+The `tools/firmware-research/` folder contains a read-only image analyzer and a documented acquisition-safety plan. These tools inspect firmware files on disk only; they do not communicate with the SP621E. The diagnostic connection path is passive by default and no longer sends an automatic BanlanX state-query packet. See `tools/firmware-research/READ_ONLY_EXTRACTION_PLAN.md` for the current limitations, including the reported ST17H66B security-boot behavior.
