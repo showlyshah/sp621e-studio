@@ -161,23 +161,15 @@ class SpBleController(
         onUpdate("Starting unrestricted BLE scan…")
 
         try {
-            val builder = ScanSettings.Builder()
+            // Use the same conservative scan mode used by many BLE controller apps.
+            // Do not force extended advertisements or a specific PHY: many SP621E
+            // controllers advertise using legacy BLE packets.
+            val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
-                .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
-                .setReportDelay(0L)
+                .build()
 
-            // Android 8+ can receive both legacy and extended advertisements.
-            // Keep the API 23–25 path compatible with the original settings.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                builder.setLegacy(false)
-                builder.setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
-            }
-
-            // No ScanFilter: do not discard unnamed devices or controllers whose
-            // manufacturer/service data is absent from the first advertisement.
-            scanner.startScan(null, builder.build(), scanCallback)
+            // An empty filter list receives every BLE advertisement.
+            scanner.startScan(null, settings, scanCallback)
         } catch (e: SecurityException) {
             scanning = false
             onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
