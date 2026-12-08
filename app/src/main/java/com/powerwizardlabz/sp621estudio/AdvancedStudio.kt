@@ -122,6 +122,7 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                 controller.send(BanlanXProtocol.musicEffect(selectedEffect))
             }, modifier = Modifier.fillMaxWidth()) { Text("Probe internal-mic input (may not exist on SP621E)") }
             Text(when (audioInput) { 0 -> "Selected input: internal mic (firmware value 0)"; 1 -> "Selected input: Player (firmware value 1)"; else -> "Selected input: phone/external mic path (firmware value 2)" }, color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            Text("Live-only mode: no voice recording is saved. This control selects the controller input; direct Android microphone PCM streaming still needs protocol verification.", color = Color(0xFF9BA4B5), fontSize = 11.sp)
             ValueSlider("Music sensitivity", sensitivity, 1f, 16f) { sensitivity = it }
             Button(onClick = { controller.send(BanlanXProtocol.musicSensitivity(sensitivity.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Apply sensitivity") }
             ValueSlider("Music effect length", musicLength, 1f, 150f) { musicLength = it }
