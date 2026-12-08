@@ -255,6 +255,8 @@ class SpBleController(
             return
         }
         stopScan()
+        writeQueue.clear()
+        writeInProgress = false
         val label = try { device.name ?: device.address } catch (_: SecurityException) { device.address }
         onUpdate("Connecting to $label…")
         try {
@@ -296,6 +298,8 @@ class SpBleController(
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 writeCharacteristic = null
+                writeQueue.clear()
+                writeInProgress = false
                 onUpdate("Disconnected from controller")
                 g.close()
             }
