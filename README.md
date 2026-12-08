@@ -19,3 +19,6 @@ Open in Android Studio or use the `Android Debug APK` GitHub Actions workflow. A
 
 ## Safety
 This is an independent community project and is not affiliated with BanlanX.
+
+## BLE discovery update
+The app scans for all nearby BLE devices and allows manual device selection, with likely SP621E/BanlanX controllers prioritised.
