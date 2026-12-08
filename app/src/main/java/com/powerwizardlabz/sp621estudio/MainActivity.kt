@@ -196,7 +196,7 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item { Text("SP621E Studio 0.1.1 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.1.2 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
