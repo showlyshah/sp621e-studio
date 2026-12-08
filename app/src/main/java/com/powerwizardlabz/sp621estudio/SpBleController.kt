@@ -327,19 +327,47 @@ class SpBleController(
                 appendLine("GATT property map lists readable, writable and notification capabilities.")
                 appendLine("Effect names are not normally advertised by BLE GATT. Controller query responses will be appended if received.")
             }
+            if (writeCharacteristic != null) {
+                val characteristic = writeCharacteristic!!
+                val canNotify = characteristic.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                val cccd = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+                if (canNotify && cccd != null) {
+                    g.setCharacteristicNotification(characteristic, true)
+                    val value = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
+                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                    val queued = if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeDescriptor(cccd, value) == BluetoothGatt.GATT_SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cccd.value = value
+                        @Suppress("DEPRECATION")
+                        g.writeDescriptor(cccd)
+                    }
+                    if (!queued) startDeviceInfoReads(g)
+                } else startDeviceInfoReads(g)
+            } else onUpdate("Connected, but command characteristic FFE1 was not found.")
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun startDeviceInfoReads(g: BluetoothGatt) {
             val infoService = g.getService(deviceInfoUuid)
             infoReadQueue.clear()
             infoReadIndex = 0
             infoService?.characteristics?.filterTo(infoReadQueue) {
                 it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
             }
-            diagnosticReport += "\\n\\nSTANDARD DEVICE INFORMATION (0x180A)"
-            if (infoReadQueue.isEmpty()) diagnosticReport += "\\nNo readable Device Information characteristics exposed."
+            diagnosticReport += "\n\nSTANDARD DEVICE INFORMATION (0x180A)"
+            if (infoReadQueue.isEmpty()) diagnosticReport += "\nNo readable Device Information characteristics exposed."
             onDiagnosticReport(diagnosticReport)
-            if (writeCharacteristic != null) {
-                onUpdate("SP621E connected • reading device identity and firmware information")
-                if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else send(BanlanXProtocol.queryState())
-            } else onUpdate("Connected, but command characteristic FFE1 was not found.")
+            onUpdate("SP621E connected • reading device identity and firmware information")
+            if (infoReadQueue.isNotEmpty()) readNextDeviceInfo(g) else send(BanlanXProtocol.queryState())
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            diagnosticReport += "\nStatus notifications subscription: " + if (status == BluetoothGatt.GATT_SUCCESS) "enabled" else "failed (GATT " + status + ")"
+            onDiagnosticReport(diagnosticReport)
+            startDeviceInfoReads(g)
         }
 
         @SuppressLint("MissingPermission")
@@ -372,11 +400,21 @@ class SpBleController(
             readNextDeviceInfo(g)
         }
 
+        @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            @Suppress("DEPRECATION")
-            val bytes = characteristic.value
-            diagnosticReport += "\nNOTIFICATION ${characteristic.uuid}: ${bytes?.toHex() ?: "(empty)"}"
-            onDiagnosticReport(diagnosticReport)
+            handleControllerNotification(characteristic, characteristic.value)
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            handleControllerNotification(characteristic, value)
+        }
+
+        private fun handleControllerNotification(characteristic: BluetoothGattCharacteristic, value: ByteArray?) {
+            if (value != null) {
+                diagnosticReport += "\nNOTIFICATION " + characteristic.uuid + ": " + value.toHex()
+                consumeBanlanXStatus(value)
+                onDiagnosticReport(diagnosticReport)
+            }
         }
 
         override fun onCharacteristicWrite(
