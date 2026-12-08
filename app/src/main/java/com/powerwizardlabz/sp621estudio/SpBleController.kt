@@ -362,7 +362,11 @@ class SpBleController(
             infoService?.characteristics?.filterTo(infoReadQueue) {
                 it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
             }
-            diagnosticReport += "\n\nSTANDARD DEVICE INFORMATION (0x180A)"
+            // Some BanlanX firmware exposes FFE1 as both writable and readable; only read it when GATT explicitly advertises READ.
+            writeCharacteristic?.takeIf { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }?.let { vendor ->
+                if (infoReadQueue.none { queued -> queued.uuid == vendor.uuid }) infoReadQueue.add(vendor)
+            }
+            diagnosticReport += "\n\nSTANDARD DEVICE INFORMATION (0x180A) + SAFE READABLE VENDOR CHARACTERISTICS"
             if (infoReadQueue.isEmpty()) diagnosticReport += "\nNo readable Device Information characteristics exposed."
             onDiagnosticReport(diagnosticReport)
             onUpdate("SP621E connected • reading device identity and firmware information")
@@ -395,7 +399,7 @@ class SpBleController(
                     "00002a24-0000-1000-8000-00805f9b34fb" -> "Model Number"
                     "00002a29-0000-1000-8000-00805f9b34fb" -> "Manufacturer"
                     "00002a25-0000-1000-8000-00805f9b34fb" -> "Serial Number"
-                    "00002a28-0000-1000-8000-00805f9b34fb" -> "Software Revision"
+                    "00002a28-0000-1000-8000-00805f9b34fb" -> "Software Revision"\n                    BanlanXProtocol.WRITE_UUID -> "Vendor FFE1 readable value"
                     else -> characteristic.uuid.toString()
                 }
                 diagnosticReport += "\\n" + label + " (" + characteristic.uuid + "): " + decoded
