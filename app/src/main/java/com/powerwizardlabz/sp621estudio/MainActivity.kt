@@ -80,6 +80,13 @@ private fun StudioScreen() {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("CONTROLLER", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                             Text(status, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Controller power", modifier = Modifier.weight(1f), color = Muted)
+                                Switch(checked = power, onCheckedChange = {
+                                    power = it
+                                    controller.send(BanlanXProtocol.power(it))
+                                })
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
                                     onClick = {
@@ -174,7 +181,7 @@ private fun StudioScreen() {
                     }
                 }
                 item { MusicAndRecipeStudio(controller) }
-                item { Text("SP621E Studio 0.2.0 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.2.1 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
