@@ -158,13 +158,20 @@ class SpBleController(
         advertisementCount = 0
         publishDevices()
         scanning = true
-        onUpdate("Starting unrestricted BLE scan…")
+        onUpdate("Starting active low-latency BLE scan (all devices, no filters)…")
 
         try {
-            // Use Android's simplest unfiltered BLE scan overload. This avoids
-            // vendor-specific handling of explicit ScanSettings / empty filter lists.
-            // It listens for all advertisements and is a useful compatibility baseline.
-            scanner.startScan(scanCallback)
+            // UniLED/Bleak uses continuous active BLE discovery. Match that behaviour
+            // with Android low-latency, all-advertisement callbacks and no filters.
+            // Do not force a PHY or legacy mode: let the controller/stack negotiate.
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+                .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+                .setReportDelay(0L)
+                .build()
+            scanner.startScan(null, settings, scanCallback)
         } catch (e: SecurityException) {
             scanning = false
             onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
