@@ -48,6 +48,9 @@ class SpBleController(
     private val deviceInfoUuid = UUID.fromString("0000180A-0000-1000-8000-00805F9B34FB")
     private val infoReadQueue = mutableListOf<BluetoothGattCharacteristic>()
     private var infoReadIndex = 0
+    private var statusPayload = ByteArray(0)
+    private var statusExpectedLength = 0
+    private var statusLastPacket = 0
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
@@ -382,6 +385,52 @@ class SpBleController(
             status: Int
         ) {
             if (status != BluetoothGatt.GATT_SUCCESS) onUpdate("BLE write failed: $status")
+        }
+    }
+
+    private fun consumeBanlanXStatus(packet: ByteArray) {
+        if (packet.size < 5 || packet[0] != 0x53.toByte() || packet[1] != 0x43.toByte()) return
+        val packetNumber = packet[2].toInt() and 0xFF
+        val messageLength = packet[3].toInt() and 0xFF
+        val payloadLength = packet[4].toInt() and 0xFF
+        val payload = packet.copyOfRange(5, packet.size).take(payloadLength).toByteArray()
+        if (packetNumber == 1) {
+            statusPayload = payload
+            statusExpectedLength = messageLength
+            statusLastPacket = 1
+        } else if (packetNumber == statusLastPacket + 1 && statusExpectedLength > 0) {
+            statusPayload += payload
+            statusLastPacket = packetNumber
+        } else {
+            statusPayload = ByteArray(0)
+            statusExpectedLength = 0
+            statusLastPacket = 0
+            return
+        }
+        if (statusExpectedLength > 0 && statusPayload.size >= statusExpectedLength) {
+            val data = statusPayload.copyOf(statusExpectedLength)
+            statusPayload = ByteArray(0)
+            statusExpectedLength = 0
+            statusLastPacket = 0
+            if (data.size >= 12) {
+                fun u(i: Int) = data[i].toInt() and 0xFF
+                val mode = when (u(1)) { 0 -> "Single effect"; 1 -> "Auto dynamic"; 2 -> "Auto music"; else -> "Unknown(${u(1)})" }
+                val effect = u(2)
+                val input = when (u(10)) { 0 -> "Input 0"; 1 -> "Player"; 2 -> "External mic"; else -> "Unknown(${u(10)})" }
+                diagnosticReport += "\\n\\nDECODED BANLANX V2 STATUS"
+                diagnosticReport += "\\nPower=${u(0) != 0}, mode=$mode, effect=0x${effect.toString(16).uppercase()}"
+                diagnosticReport += "\\nChip order index=${u(3)}, brightness=${u(4)}, speed=${u(5)}, length=${u(6)}"
+                diagnosticReport += "\\nRGB=${u(7)},${u(8)},${u(9)}, audio=$input, sensitivity=${u(11)}"
+                if (data.size > 12) {
+                    val signatureEnd = minOf(22, data.size)
+                    if (signatureEnd > 12) {
+                        val signature = data.copyOfRange(12, signatureEnd)
+                        diagnosticReport += "\\nVendor signature bytes (not confirmed firmware version): ${signature.toHex()}"
+                    }
+                }
+                if (data.size > 22) diagnosticReport += "\\nTimer slots reported by controller: ${u(22)}"
+                diagnosticReport += "\\nStatus payload length=${data.size}; raw=${data.toHex()}"
+            }
         }
     }
 
