@@ -173,21 +173,8 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("EFFECT RECIPE STUDIO", style = MaterialTheme.typography.titleLarge)
-                            Text("Design and save multi-step lighting recipes with colour, effect, speed and timing. Live custom-pixel streaming is not enabled until the SP621E transport is verified.", color = Muted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AssistChip(onClick = { red = 255f; green = 40f; blue = 120f }, label = { Text("Neon") })
-                                AssistChip(onClick = { red = 0f; green = 180f; blue = 255f }, label = { Text("Ocean") })
-                                AssistChip(onClick = { red = 255f; green = 160f; blue = 20f }, label = { Text("Ember") })
-                            }
-                            Text("Next milestone: timeline editor, preset storage and verified command scheduling.", color = Accent, fontSize = 12.sp)
-                        }
-                    }
-                }
-                item { Text("SP621E Studio 0.1.7 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { MusicAndRecipeStudio(controller) }
+                item { Text("SP621E Studio 0.2.0 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
