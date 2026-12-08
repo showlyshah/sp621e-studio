@@ -399,12 +399,13 @@ class SpBleController(
                     "00002a24-0000-1000-8000-00805f9b34fb" -> "Model Number"
                     "00002a29-0000-1000-8000-00805f9b34fb" -> "Manufacturer"
                     "00002a25-0000-1000-8000-00805f9b34fb" -> "Serial Number"
-                    "00002a28-0000-1000-8000-00805f9b34fb" -> "Software Revision"\n                    BanlanXProtocol.WRITE_UUID -> "Vendor FFE1 readable value"
+                    "00002a28-0000-1000-8000-00805f9b34fb" -> "Software Revision"
+                    BanlanXProtocol.WRITE_UUID -> "Vendor FFE1 readable value"
                     else -> characteristic.uuid.toString()
                 }
-                diagnosticReport += "\\n" + label + " (" + characteristic.uuid + "): " + decoded
+                diagnosticReport += "\n" + label + " (" + characteristic.uuid + "): " + decoded
             } else {
-                diagnosticReport += "\\nRead failed for " + characteristic.uuid + ": GATT status " + status
+                diagnosticReport += "\nRead failed for " + characteristic.uuid + ": GATT status " + status
             }
             onDiagnosticReport(diagnosticReport)
             readNextDeviceInfo(g)
@@ -468,19 +469,19 @@ class SpBleController(
                 val mode = when (u(1)) { 0 -> "Single effect"; 1 -> "Auto dynamic"; 2 -> "Auto music"; else -> "Unknown(${u(1)})" }
                 val effect = u(2)
                 val input = when (u(10)) { 0 -> "Input 0"; 1 -> "Player"; 2 -> "External mic"; else -> "Unknown(${u(10)})" }
-                diagnosticReport += "\\n\\nDECODED BANLANX V2 STATUS"
-                diagnosticReport += "\\nPower=${u(0) != 0}, mode=$mode, effect=0x${effect.toString(16).uppercase()}"
-                diagnosticReport += "\\nChip order index=${u(3)}, brightness=${u(4)}, speed=${u(5)}, length=${u(6)}"
-                diagnosticReport += "\\nRGB=${u(7)},${u(8)},${u(9)}, audio=$input, sensitivity=${u(11)}"
+                diagnosticReport += "\n\nDECODED BANLANX V2 STATUS"
+                diagnosticReport += "\nPower=${u(0) != 0}, mode=$mode, effect=0x${effect.toString(16).uppercase()}"
+                diagnosticReport += "\nChip order index=${u(3)}, brightness=${u(4)}, speed=${u(5)}, length=${u(6)}"
+                diagnosticReport += "\nRGB=${u(7)},${u(8)},${u(9)}, audio=$input, sensitivity=${u(11)}"
                 if (data.size > 12) {
                     val signatureEnd = minOf(22, data.size)
                     if (signatureEnd > 12) {
                         val signature = data.copyOfRange(12, signatureEnd)
-                        diagnosticReport += "\\nVendor signature bytes (not confirmed firmware version): ${signature.toHex()}"
+                        diagnosticReport += "\nVendor signature bytes (not confirmed firmware version): ${signature.toHex()}"
                     }
                 }
-                if (data.size > 22) diagnosticReport += "\\nTimer slots reported by controller: ${u(22)}"
-                diagnosticReport += "\\nStatus payload length=${data.size}; raw=${data.toHex()}"
+                if (data.size > 22) diagnosticReport += "\nTimer slots reported by controller: ${u(22)}"
+                diagnosticReport += "\nStatus payload length=${data.size}; raw=${data.toHex()}"
             }
         }
     }
@@ -495,7 +496,7 @@ class SpBleController(
         val characteristic = infoReadQueue[infoReadIndex++]
         val accepted = try { connection.readCharacteristic(characteristic) } catch (_: Exception) { false }
         if (!accepted) {
-            diagnosticReport += "\\nRead could not be queued for " + characteristic.uuid
+            diagnosticReport += "\nRead could not be queued for " + characteristic.uuid
             onDiagnosticReport(diagnosticReport)
             readNextDeviceInfo(connection)
         }
