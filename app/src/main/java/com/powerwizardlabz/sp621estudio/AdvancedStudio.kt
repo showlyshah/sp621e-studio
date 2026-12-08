@@ -22,7 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private data class RecipeStep(val effectId: Int, val seconds: Int)
+private data class RecipeStep(val effectId: Int, val seconds: Int, val speed: Int, val red: Int, val green: Int, val blue: Int)
 
 @Composable
 fun MusicAndRecipeStudio(controller: SpBleController) {
@@ -33,15 +33,25 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
         mutableStateListOf<RecipeStep>().apply {
             val saved = prefs.getString("steps", "").orEmpty()
             saved.split("|").filter { it.contains(":") }.forEach { token ->
-                val parts = token.split(":")
+                val parts = token.split(",")
                 val id = parts.getOrNull(0)?.toIntOrNull()
                 val seconds = parts.getOrNull(1)?.toIntOrNull()
-                if (id != null && seconds != null) add(RecipeStep(id.coerceIn(1, 142), seconds.coerceIn(1, 120)))
+                if (id != null && seconds != null) add(RecipeStep(
+                    id.coerceIn(1, 190), seconds.coerceIn(1, 120),
+                    parts.getOrNull(2)?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                    parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
+                    parts.getOrNull(4)?.toIntOrNull()?.coerceIn(0, 255) ?: 80,
+                    parts.getOrNull(5)?.toIntOrNull()?.coerceIn(0, 255) ?: 20
+                ))
             }
         }
     }
     var selectedEffect by remember { mutableIntStateOf(1) }
     var stepSeconds by remember { mutableFloatStateOf(5f) }
+    var recipeSpeed by remember { mutableFloatStateOf(5f) }
+    var recipeRed by remember { mutableFloatStateOf(255f) }
+    var recipeGreen by remember { mutableFloatStateOf(80f) }
+    var recipeBlue by remember { mutableFloatStateOf(20f) }
     var sensitivity by remember { mutableFloatStateOf(8f) }
     var musicLength by remember { mutableFloatStateOf(60f) }
     var audioInput by remember { mutableIntStateOf(0) }
@@ -173,8 +183,16 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                 Text("Effect #$selectedEffect", modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = { selectedEffect = (selectedEffect + 1).coerceAtMost(142) }) { Text("+") }
             }
+            OutlinedButton(onClick = { selectedEffect = 190 }, modifier = Modifier.fillMaxWidth()) { Text("Use solid-colour step") }
             ValueSlider("Step duration (seconds)", stepSeconds, 1f, 120f) { stepSeconds = it }
-            Button(onClick = { steps.add(RecipeStep(selectedEffect, stepSeconds.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Add step to recipe") }
+            ValueSlider("Step speed", recipeSpeed, 1f, 10f) { recipeSpeed = it }
+            Text("Solid-colour step colour", color = Color(0xFF9BA4B5), fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = { recipeRed = 255f; recipeGreen = 40f; recipeBlue = 120f }, label = { Text("Neon") })
+                AssistChip(onClick = { recipeRed = 0f; recipeGreen = 180f; recipeBlue = 255f }, label = { Text("Ocean") })
+                AssistChip(onClick = { recipeRed = 255f; recipeGreen = 160f; recipeBlue = 20f }, label = { Text("Ember") })
+            }
+            Button(onClick = { steps.add(RecipeStep(selectedEffect, stepSeconds.toInt(), recipeSpeed.toInt(), recipeRed.toInt(), recipeGreen.toInt(), recipeBlue.toInt())) }, modifier = Modifier.fillMaxWidth()) { Text("Add step to recipe") }
             if (steps.isEmpty()) {
                 Text("Your recipe is empty. Add one or more effect steps above.", color = Color(0xFF9BA4B5), fontSize = 12.sp)
             } else {
@@ -184,13 +202,13 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Text("${index + 1}. Effect ${step.effectId} • ${step.seconds}s", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        Text("${index + 1}. Effect ${step.effectId} • ${step.seconds}s • speed ${step.speed}" + if (step.effectId == 190) " • RGB ${step.red}/${step.green}/${step.blue}" else "", modifier = Modifier.weight(1f), fontSize = 12.sp)
                         TextButton(onClick = { steps.removeAt(index) }) { Text("Remove") }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        prefs.edit().putString("steps", steps.joinToString("|") { "${it.effectId}:${it.seconds}" }).apply()
+                        prefs.edit().putString("steps", steps.joinToString("|") { "${it.effectId},${it.seconds},${it.speed},${it.red},${it.green},${it.blue}" }).apply()
                         runStatus = "Recipe saved on this phone"
                     }, modifier = Modifier.weight(1f)) { Text("Save recipe") }
                     Button(onClick = {
@@ -200,7 +218,10 @@ fun MusicAndRecipeStudio(controller: SpBleController) {
                             for (step in steps.toList()) {
                                 controller.send(BanlanXProtocol.lightMode(0))
                                 controller.send(BanlanXProtocol.effect(step.effectId))
-                                delay(250)
+                                controller.send(BanlanXProtocol.speed(step.speed))
+                                if (step.effectId == 190) {
+                                    controller.send(BanlanXProtocol.rgb(step.red, step.green, step.blue, 255))
+                                }
                                 delay(step.seconds * 1000L)
                             }
                             runStatus = "Recipe finished"
