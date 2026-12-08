@@ -92,8 +92,7 @@ class SpBleController(
                 }
 
                 val services = record?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
-                val name = advertisedName ?: bondedName ?: "DsignLaser"
-                if (!matchesSp621e && !name.equals("DsignLaser", true) && !address.equals(SP621E_ADDRESS, true)) return
+                val name = advertisedName ?: bondedName ?: "Unknown BLE device"
                 val entry = NearbyBleDevice(
                     device = device,
                     name = name,
@@ -102,7 +101,9 @@ class SpBleController(
                     manufacturerData = manufacturerParts.joinToString("  "),
                     advertisedServices = services,
                     isLikelyController = matchesSp621e ||
+                        address.equals(SP621E_ADDRESS, true) ||
                         name.contains("SP621", true) ||
+                        name.contains("DsignLaser", true) ||
                         name.contains("Banlan", true)
                 )
 
@@ -178,7 +179,7 @@ class SpBleController(
         lastScanError = "none"
         publishDevices()
         scanning = true
-        onUpdate("Searching for SP621E only…")
+        onUpdate("Searching for nearby BLE devices…")
 
         try {
             // Keep scanning unfiltered and request foreground low-latency mode.
@@ -187,10 +188,7 @@ class SpBleController(
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .setReportDelay(0L)
                 .build()
-            val filter = ScanFilter.Builder()
-                .setManufacturerData(SP621E_COMPANY_ID, byteArrayOf(0x0D, 0x10))
-                .build()
-            scanner.startScan(listOf(filter), settings, scanCallback)
+            // Empty filter list means scan all nearby BLE peripherals. Filtering is performed only for the SP621E badge, not discovery.
         } catch (e: SecurityException) {
             scanning = false
             onUpdate("Bluetooth permission denied while starting scan: ${e.message}")
