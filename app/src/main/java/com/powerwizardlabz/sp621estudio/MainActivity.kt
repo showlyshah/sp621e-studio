@@ -209,7 +209,7 @@ private fun ColorSlider(label: String, value: Float, onValue: (Float) -> Unit, t
 }
 
 @Composable
-private fun ValueSlider(label: String, value: Float, min: Float, max: Float, onValue: (Float) -> Unit) {
+fun ValueSlider(label: String, value: Float, min: Float, max: Float, onValue: (Float) -> Unit) {
     Column {
         Row { Text(label, modifier = Modifier.weight(1f)); Text(value.toInt().toString(), color = Muted) }
         Slider(value = value, onValueChange = onValue, valueRange = min..max)
