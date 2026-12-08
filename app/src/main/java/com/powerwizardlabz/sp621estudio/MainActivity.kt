@@ -49,7 +49,8 @@ private fun StudioScreen() {
         SpBleController(context, { status = it }, { nearbyDevices = it })
     }
     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(
-        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT
+        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.ACCESS_FINE_LOCATION
     ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -196,7 +197,7 @@ private fun StudioScreen() {
                         }
                     }
                 }
-                item { Text("SP621E Studio 0.1.2 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
+                item { Text("SP621E Studio 0.1.5 • Power Wizard Labz", color = Muted, fontSize = 11.sp) }
             }
         }
     }
