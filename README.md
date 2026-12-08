@@ -27,3 +27,5 @@ The app scans for all nearby BLE devices and allows manual device selection, wit
 ## Bluetooth firmware inspection mode
 
 The diagnostic branch subscribes to all GATT notification/indication endpoints and reads every characteristic that explicitly advertises the READ property. Incoming notification payloads are captured as hexadecimal and printable ASCII in the diagnostic report. The write-only vendor FF02 endpoint is intentionally not probed; no OTA, unlock, flash-write, or erase commands are sent. This can reveal firmware metadata or vendor protocol traffic, but does not imply that raw flash is available over BLE.
+
+PR validation uses the Android debug workflow before merging this diagnostic change.
