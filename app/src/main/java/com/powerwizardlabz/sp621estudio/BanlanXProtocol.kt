@@ -14,5 +14,24 @@ object BanlanXProtocol {
         0xA0.toByte(), 0x69, 0x04, red.coerceIn(0,255).toByte(),
         green.coerceIn(0,255).toByte(), blue.coerceIn(0,255).toByte(), level.coerceIn(0,255).toByte()
     )
+    // BanlanX v2 mode/audio controls observed in the UniLED implementation.
+    // 0=single effect, 1=auto dynamic, 2=auto sound/music.
+    fun lightMode(mode: Int) = byteArrayOf(0xA0.toByte(), 0x6A, 0x01, mode.coerceIn(0, 2).toByte())
+    // 0=controller/internal mic, 1=player, 2=external mic.
+    fun audioInput(input: Int) = byteArrayOf(0xA0.toByte(), 0x6C, 0x01, input.coerceIn(0, 2).toByte())
+    fun musicSensitivity(value: Int) = byteArrayOf(0xA0.toByte(), 0x6B, 0x01, value.coerceIn(1, 16).toByte())
+    fun musicEffect(id: Int) = byteArrayOf(0xA0.toByte(), 0x63, 0x01, id.toByte())
     fun queryState() = byteArrayOf(0xA0.toByte(), 0x70, 0x00)
+
+    val musicEffects = listOf(
+        0xC9 to "Rhythm Spectrum · Full", 0xCA to "Rhythm Spectrum · Single",
+        0xCB to "Rhythm Stars · Full", 0xCC to "Rhythm Stars · Single",
+        0xCD to "Energy Gradient", 0xCE to "Energy Single",
+        0xCF to "Pulse Gradient", 0xD0 to "Pulse Single",
+        0xD1 to "Ejection Forward · Full", 0xD2 to "Ejection Forward · Single",
+        0xD3 to "Ejection Backward · Full", 0xD4 to "Ejection Backward · Single",
+        0xD5 to "VU Meter · Full", 0xD6 to "VU Meter · Single",
+        0xD7 to "Love & Peace", 0xD8 to "Christmas",
+        0xD9 to "Heartbeat", 0xDA to "Party"
+    )
 }
